@@ -1,0 +1,47 @@
+# --runes-book labels: "<picture> <row top> <Q|English name>" puts right what the text read; "-" = no price (gem, unique), "skip" = leave the row out
+# "@<picture> x y" = where the cursor was (default 300 400). t-pageN = the reader tests' pictures (test/runes/pageN.png, answers checked)
+@t-page1 300 300
+@t-page2 300 600
+@t-page3 524 119
+@t-page4 537 651
+@t-page5 342 131
+@t-page6 433 588
+@t-page9 300 450
+@t-page10 300 300
+@t-page11 300 400
+@t-page12 300 300
+@t-page13 300 300
+@t-page14 400 160
+
+# มนต์มณีไหลเวียน (เลเวล 18 … 5) = Thaumaturgic Flux, all with the same icons
+b62 247 1|Thaumaturgic Flux
+b62 294 1|Thaumaturgic Flux
+b62 342 1|Thaumaturgic Flux
+b62 389 1|Thaumaturgic Flux
+b62 436 1|Thaumaturgic Flux
+b62 483 1|Thaumaturgic Flux
+b62 531 1|Thaumaturgic Flux
+b62 578 1|Thaumaturgic Flux
+b62 625 1|Thaumaturgic Flux
+b63 149 1|Thaumaturgic Flux
+b63 193 1|Thaumaturgic Flux
+b63 240 1|Thaumaturgic Flux
+b63 288 1|Thaumaturgic Flux
+b63 335 1|Thaumaturgic Flux
+b70 438 1|Glacial Rune
+# หินสกิลหยาบ / หินพลังวิญญาณหยาบ (เลเวล 19)
+b72 436 1|Uncut Skill Gem (Level 19)
+b72 483 1|Uncut Spirit Gem (Level 19)
+# gems the text took for runes
+b73 154 -
+b73 626 -
+b74 433 -
+b74 528 -
+# the top row cut by the page edge
+b78 149 skip
+# icons covered by another program's name tags (Discord overlay) in the old test pictures
+t-page3 389 skip
+t-page3 436 skip
+t-page4 436 skip
+t-page5 389 skip
+t-page6 389 skip

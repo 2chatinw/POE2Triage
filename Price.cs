@@ -1,0 +1,1617 @@
+// Price compare: a small Vaal Orb floating on screen the whole time POE2Triage runs (design 5, picked 17 Dec).
+// Idle = faded; hovered = full + a red power button (asks before closing the program). Click the orb = the price
+// strip (design 14 of POE2BuildOverlay: icons in a row, price in Exalted under each, orange dot = dearest);
+// its "—" button folds it back into the orb. Drag the orb or the strip's header anywhere; the spot is remembered.
+// Prices: poe.ninja exchange overview, 18 categories, Divine values x the Exalted rate; refreshed when older than
+// 30 minutes (at start, on opening the strip) or on ↻. Saved in price.json (slots, position) + cache\price\.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+
+namespace Poe2Triage
+{
+    class PxItem { public string Id, Name, Img, Cat, Dt, Ty; public double V, Chg = double.NaN; }   // Dt/Ty: poe.ninja's details id and overview type (for the pair rates)
+    class PxPair { public string Cur; public double Rate = double.NaN, Div = double.NaN, Vol; public bool Est; }   // Est: nobody trades this pair, worked out from the middle price   // 1 item = Rate of Cur (= Div Divine) · Vol = traded in Divine (poe.ninja)   // V = Divine · Chg = poe.ninja change over 7 days, %
+    class PxSlot { public string Id = ""; public int Q = 1; public string Note; public bool Unsure; }   // Note: why this slot needs the owner (not saved)
+
+    class PriceData
+    {
+        public static readonly string[] Types = { "Currency", "UncutGems", "LineageSupportGems", "Runes", "Essences", "SoulCores", "Fragments", "Ritual", "Delirium", "Expedition", "Idols", "Verisium", "Forgemarks", "Omens", "LiquidEmotions", "BreachCatalyst", "AbyssalBones", "Talismans" };
+        public Dictionary<string, PxItem> Items = new Dictionary<string, PxItem>();
+        public double Ex; public DateTime At = DateTime.MinValue;
+        public bool Busy, Err;
+        // the league (18 Dec): Pick = the owner's choice, "" = the current one from poe.ninja's list (a new league is picked up by itself)
+        public string Pick = "", Auto, PricesLeague;
+        public List<string> Leagues = new List<string>();
+        public string League { get { return !string.IsNullOrEmpty(Pick) ? Pick : Auto ?? "Conquerors of Wraeclast"; } }
+        string LeagueFile { get { return System.IO.Path.Combine(dir, "leagues.json"); } }
+        // poe.ninja's league list, kept 6 hours: the newest non-hardcore league with prices = Auto
+        public void LoadLeagues(bool fetch)
+        {
+            try
+            {
+                var f = LeagueFile; string t = File.Exists(f) ? File.ReadAllText(f, Encoding.UTF8) : null;
+                if (fetch && (t == null || (DateTime.Now - File.GetLastWriteTime(f)).TotalHours > 6))
+                {
+                    try { using (var w = Web()) { var n = w.DownloadString("https://poe.ninja/poe2/api/data/index-state"); if (n.Contains("economyLeagues")) { t = n; File.WriteAllText(f, n, new UTF8Encoding(false)); } } }
+                    catch (Exception ex) { Log.Write("leagues: " + ex.Message); }
+                }
+                if (t == null) return;
+                var j = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(t);
+                var all = new List<string>(); string auto = null;
+                foreach (Dictionary<string, object> l in (object[])j["economyLeagues"])
+                {
+                    object v; bool hc = l.TryGetValue("hardcore", out v) && v is bool && (bool)v, idx = l.TryGetValue("indexed", out v) && v is bool && (bool)v, priv = l.TryGetValue("isPrivate", out v) && v is bool && (bool)v;
+                    var name = S(l, "name"); if (string.IsNullOrEmpty(name) || priv || !idx) continue;
+                    all.Add(name);
+                    if (auto == null && !hc && name != "Standard") auto = name;
+                }
+                if (all.Count > 0) Leagues = all;
+                if (auto != null) Auto = auto;
+            }
+            catch (Exception ex) { Log.Write("leagues read: " + ex.Message); }
+        }
+        readonly string dir, imgDir;
+        public Dictionary<string, string> ThNames = new Dictionary<string, string>();   // English -> Thai (data\names-th.json, from poe2db)
+        public string Th(PxItem it) { string t; return it != null && ThNames.TryGetValue(it.Name, out t) && t != it.Name ? t : null; }
+        public PriceData(string root)
+        {
+            try
+            {
+                var f = System.IO.Path.Combine(root, "data", "names-th.json");
+                if (File.Exists(f)) foreach (var kv in (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(File.ReadAllText(f, Encoding.UTF8))) ThNames[kv.Key] = Convert.ToString(kv.Value);
+            }
+            catch (Exception ex) { Log.Write("thai names: " + ex.Message); }
+            dir = System.IO.Path.Combine(root, "cache", "price"); imgDir = System.IO.Path.Combine(dir, "img");
+            try { Directory.CreateDirectory(imgDir); } catch { }
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+        }
+
+        public void Load()
+        {
+            try
+            {
+                var f = System.IO.Path.Combine(dir, "prices.json"); if (!File.Exists(f)) return;
+                var j = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(File.ReadAllText(f, Encoding.UTF8));
+                var m = new Dictionary<string, PxItem>();
+                foreach (Dictionary<string, object> it in (object[])j["items"])
+                {
+                    var x = new PxItem { Id = S(it, "id"), Name = S(it, "name"), Img = S(it, "img"), Cat = S(it, "cat"), Dt = S(it, "dt"), Ty = S(it, "ty"), V = Convert.ToDouble(it["v"], CultureInfo.InvariantCulture) };
+                    object cg; if (it.TryGetValue("chg", out cg) && cg != null) x.Chg = Convert.ToDouble(cg, CultureInfo.InvariantCulture);
+                    m[x.Id] = x;
+                }
+                Items = m; Ex = Convert.ToDouble(j["ex"], CultureInfo.InvariantCulture); PricesLeague = S(j, "league");
+                object cj; if (j.TryGetValue("chaos", out cj) && cj != null) Chaos = Convert.ToDouble(cj, CultureInfo.InvariantCulture);
+                LoadLeagues(false);
+                DateTime at; if (DateTime.TryParseExact(S(j, "at"), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out at)) At = at;
+            }
+            catch (Exception ex) { Log.Write("price load: " + ex.Message); }
+        }
+        // ---------- prices read off the game's ค้าเงินตรา window (17 Dec): beat poe.ninja for 3 hours (ninja is 1-2 h behind) ----------
+        public class GameRate { public double V; public DateTime At; public string Rate, Have; }
+        public Dictionary<string, GameRate> Game = new Dictionary<string, GameRate>();
+        public const double GameHours = 3;
+        public GameRate GameOf(PxItem it) { GameRate g; return it != null && Game.TryGetValue(it.Id, out g) && (DateTime.Now - g.At).TotalHours < GameHours ? g : null; }
+        public double Val(PxItem it) { var g = GameOf(it); return g != null ? g.V : it.V; }   // Divine
+        string GameFile { get { return System.IO.Path.Combine(dir, "game.json"); } }
+        public void LoadGame()
+        {
+            try
+            {
+                if (!File.Exists(GameFile)) return;
+                foreach (var kv in (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(File.ReadAllText(GameFile, Encoding.UTF8)))
+                {
+                    var d = (Dictionary<string, object>)kv.Value; DateTime at;
+                    if (!DateTime.TryParseExact(S(d, "at"), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out at)) continue;
+                    Game[kv.Key] = new GameRate { V = Convert.ToDouble(d["v"], CultureInfo.InvariantCulture), At = at, Rate = S(d, "rate"), Have = S(d, "have") };
+                }
+            }
+            catch (Exception ex) { Log.Write("game rates: " + ex.Message); }
+        }
+        public void SaveGame()
+        {
+            try
+            {
+                var o = Game.Where(kv => (DateTime.Now - kv.Value.At).TotalHours < 24).ToDictionary(kv => kv.Key, kv => (object)new Dictionary<string, object> {
+                    { "v", kv.Value.V }, { "at", kv.Value.At.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) }, { "rate", kv.Value.Rate }, { "have", kv.Value.Have } });
+                File.WriteAllText(GameFile, new JavaScriptSerializer().Serialize(o), new UTF8Encoding(false));
+            }
+            catch (Exception ex) { Log.Write("game rates save: " + ex.Message); }
+        }
+        // a name read off the screen (Thai or English) -> the item, by whole-name edits (≤ 30 % of the name)
+        public PxItem Find(string read) { double d; return Find(read, out d); }
+        public PxItem Find(string read, out double bd)
+        {
+            bd = 1;
+            if (string.IsNullOrEmpty(read)) return null;
+            // Thai names are often English + a Thai word ("Jeweller's Orb ชั้นสูง"): compare the English letters too, not the Thai alone
+            // (18 Dec: "ชั้นสูง" alone matched Greater Regal Orb first)
+            string rt = Mix(read), re = new string(read.ToLowerInvariant().Where(char.IsLetter).Where(c => c < 128).ToArray());
+            PxItem best = null; bool readThai = Tess.Norm(read).Length > 0;
+            foreach (var it in Items.Values)
+            {
+                string th = Th(it);
+                // a read with a Thai word only matches names with one, and the other way round ("Exalted Orb ชั้นสูง" is not Exalted Orb)
+                if (th != null && rt.Length >= 3 && (Tess.Norm(th).Length > 0) == readThai) { string n = Mix(th); if (n.Length > 0) { double d = (double)Tess.Lev(rt, n) / n.Length; if (d < bd) { bd = d; best = it; } } }
+                if (!readThai && re.Length >= 3) { string n = new string(it.Name.ToLowerInvariant().Where(char.IsLetter).ToArray()); if (n.Length > 0) { double d = (double)Tess.Lev(re, n) / n.Length; if (d < bd) { bd = d; best = it; } } }
+            }
+            return bd <= 0.3 ? best : null;
+        }
+        // a name read with Thai on first, then the English-only read of the same box
+        // the closer of the two reads wins (18 Dec: the Thai read of "Orb of Transmutation" had Thai junk and matched "เศษ Transmutation")
+        public PxItem Find(string read, string readEn)
+        {
+            double a, b; var x = Find(read, out a); var y = Find(readEn, out b);
+            if (x != null || y != null) return x == null ? y : y == null ? x : (b < a ? y : x);
+            return FindParts(read, readEn);
+        }
+        // a name off the ค้าเงินตรา page: with a II / III mark on its icon only the Greater / Perfect ones count
+        public PxItem Match(ExchRead x, bool want)
+        {
+            int tier = want ? x.WantTier : x.HaveTier; string read = want ? x.Want : x.Have, en = want ? x.WantEn : x.HaveEn;
+            if (tier < 2) return Find(read, en);
+            string pre = tier == 2 ? "Greater " : "Perfect ";
+            string txt = new string(((en ?? "") + " " + (read ?? "")).ToLowerInvariant().Where(c => c >= 'a' && c <= 'z').ToArray());
+            var words = System.Text.RegularExpressions.Regex.Split(((en ?? "") + " " + (read ?? "")).ToLowerInvariant(), "[^a-z]+").Where(w => w.Length >= 6).ToList();
+            PxItem best = null; double bd = 1; int bl = 0;
+            foreach (var it in Items.Values)
+            {
+                if (!it.Name.StartsWith(pre, StringComparison.Ordinal)) continue;
+                string b = new string(it.Name.Substring(pre.Length).ToLowerInvariant().Where(c => c >= 'a' && c <= 'z').ToArray());
+                if (b.Length < 3) continue;
+                double d = (double)Inside(b, txt) / b.Length;
+                // or a long word of the read inside the name ("lransmutation" when "Orb of" came out as junk)
+                foreach (var w in words) d = Math.Min(d, (double)Inside(w, b) / w.Length);
+                if (d < bd || (d == bd && b.Length > bl)) { bd = d; best = it; bl = b.Length; }
+            }
+            return bd <= 0.2 ? best : null;
+        }
+        // the English part is sure but its grade word came out as junk ("Jeweller's Orb [snd"): the grades cost very different
+        // amounts, so the one whose poe.ninja price is near the price just read wins — only when no other grade is near (18 Dec)
+        public PxItem MatchByPrice(ExchRead x, PxItem have)
+        {
+            if (have == null || x.L <= 0 || x.R <= 0) return null;
+            double v = x.R / x.L * have.V;
+            string lr = new string(((x.WantEn ?? "") + " " + (x.Want ?? "")).ToLowerInvariant().Where(c => c >= 'a' && c <= 'z').ToArray());
+            if (lr.Length < 5) return null;
+            var cands = new List<KeyValuePair<int, PxItem>>();
+            foreach (var it in Items.Values)
+            {
+                string th = Th(it) ?? it.Name;
+                string lt = new string(th.ToLowerInvariant().Where(c => c >= 'a' && c <= 'z').ToArray());
+                if (lt.Length >= 5 && it.V > 0 && Inside(lt, lr) <= lt.Length * 0.15) cands.Add(new KeyValuePair<int, PxItem>(lt.Length, it));
+            }
+            if (cands.Count == 0) return null;
+            int top = cands.Max(c => c.Key);   // the longest English name read (all grades share it)
+            var near = cands.Where(c => c.Key == top).Select(c => new { it = c.Value, d = Math.Abs(Math.Log(v / c.Value.V)) }).OrderBy(c => c.d).ToList();
+            if (near[0].d > Math.Log(2.5)) return null;
+            if (near.Count > 1 && near[1].d <= Math.Log(2.5)) return null;
+            return near[0].it;
+        }
+        // last try: the English words from the English read (junk around them allowed) + the tier word from the Thai read
+        // (18 Dec, Regal Orb ชั้นสูง: Thai read "ฟิลธุล|! 0ชั้นสูง", English read "Regal Orb guao")
+        PxItem FindParts(string read, string readEn)
+        {
+            string lr = new string((readEn ?? "").ToLowerInvariant().Where(c => c >= 'a' && c <= 'z').ToArray()), tr = Tess.Norm(read);
+            if (lr.Length < 3) return null;
+            string tier = "";
+            foreach (var w in new[] { "ชั้นสูง", "ไร้ที่ติ", "ชั้นต่ำ" }.Select(Tess.Norm))
+                if (tr.Length >= w.Length && Tess.Lev(tr.Substring(tr.Length - w.Length), w) <= 1) tier = w;
+            string shard = Tess.Norm("เศษ"); if (tr.Length >= 3 && Tess.Lev(tr.Substring(0, 3), shard) <= 1) tier = shard + tier;
+            PxItem best = null; double bd = 1; int bl = 0;
+            foreach (var it in Items.Values)
+            {
+                string th = Th(it); if (th == null) continue;
+                string lt = new string(th.ToLowerInvariant().Where(c => c >= 'a' && c <= 'z').ToArray());
+                if (lt.Length < 3 || Tess.Norm(th) != tier) continue;
+                double d = (double)Inside(lt, lr) / lt.Length;
+                if (d < bd || (d == bd && lt.Length > bl)) { bd = d; best = it; bl = lt.Length; }
+            }
+            return bd <= 0.15 ? best : null;
+        }
+        // edits to find p anywhere inside t (letters before and after it are free)
+        static int Inside(string p, string t)
+        {
+            var prev = new int[t.Length + 1]; var cur = new int[t.Length + 1];
+            for (int i = 1; i <= p.Length; i++)
+            {
+                cur[0] = i;
+                for (int j = 1; j <= t.Length; j++) cur[j] = Math.Min(Math.Min(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + (p[i - 1] == t[j - 1] ? 0 : 1));
+                var k = prev; prev = cur; cur = k;
+            }
+            return prev.Min();
+        }
+        static string Mix(string s) { return new string((s ?? "").ToLowerInvariant().Where(c => c >= 'a' && c <= 'z').ToArray()) + Tess.Norm(s); }
+        static string S(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : ""; }
+
+        // things poe.ninja does not list (nobody trades them, e.g. Vision Rune): name + picture from the official trade site's list,
+        // so a read set still shows them (17 Dec) · cache\price\static.json, fetched again after 7 days
+        public Dictionary<string, PxItem> Extra = new Dictionary<string, PxItem>();
+        public PxItem Any(string id) { PxItem it; return string.IsNullOrEmpty(id) ? null : Items.TryGetValue(id, out it) ? it : Extra.TryGetValue(id, out it) ? it : null; }
+        public void LoadExtra(bool fetch)
+        {
+            var f = System.IO.Path.Combine(dir, "static.json");
+            try
+            {
+                if (fetch && (!File.Exists(f) || (DateTime.Now - File.GetLastWriteTime(f)).TotalDays > 7))
+                    using (var w = Web()) { var t = w.DownloadString("https://www.pathofexile.com/api/trade2/data/static"); if (t.Contains("\"result\"")) File.WriteAllText(f, t, new UTF8Encoding(false)); }
+                if (!File.Exists(f)) return;
+                var m = new Dictionary<string, PxItem>();
+                var j = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(File.ReadAllText(f, Encoding.UTF8));
+                foreach (Dictionary<string, object> g in (object[])j["result"])
+                    foreach (Dictionary<string, object> e in (object[])g["entries"])
+                    {
+                        string id = S(e, "id"), img = S(e, "image"), name = S(e, "text");
+                        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(img) || string.IsNullOrEmpty(name)) continue;
+                        m[id] = new PxItem { Id = id, Name = name, Cat = S(g, "label") ?? S(g, "id"), Img = img.StartsWith("http") ? img : "https://web.poecdn.com" + img, V = double.NaN };
+                    }
+                Extra = m;
+            }
+            catch (Exception ex) { Log.Write("trade static: " + ex.Message); }
+        }
+        static WebClient Web() { var w = new WebClient { Encoding = Encoding.UTF8 }; w.Headers[HttpRequestHeader.UserAgent] = "POE2Triage/1.0"; return w; }
+
+        // fetch every category off the UI thread; done() runs back on the UI thread
+        public void Refresh(Dispatcher ui, Action done)
+        {
+            if (Busy) return;
+            Busy = true; Err = false;
+            Task.Run(() =>
+            {
+                LoadLeagues(true); var league = League;
+                var items = new Dictionary<string, PxItem>(); double ex = 0, chaos = 0; bool err = false;
+                var tasks = Types.Select(t => Task.Run(() =>
+                {
+                    try { using (var w = Web()) return w.DownloadString("https://poe.ninja/poe2/api/economy/exchange/current/overview?league=" + Uri.EscapeDataString(league) + "&type=" + t); }
+                    catch { return null; }
+                })).ToArray();
+                Task.WaitAll(tasks);
+                for (int ti = 0; ti < tasks.Length; ti++)
+                {
+                    var tk = tasks[ti]; string type = Types[ti];
+                    if (tk.Result == null) { err = true; continue; }
+                    try
+                    {
+                        var r = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(tk.Result);
+                        var v = new Dictionary<string, double>(); var chg = new Dictionary<string, double>();
+                        // values come in the league's main currency: Divine in a big league, Exalted in Standard (18 Dec) -> always Divine here
+                        double toDiv = 1; string prim = "divine"; Dictionary<string, object> rts = null;
+                        object co0; if (r.TryGetValue("core", out co0) && co0 is Dictionary<string, object>)
+                        {
+                            var cd = (Dictionary<string, object>)co0; prim = S(cd, "primary") ?? "divine"; object rr0; if (cd.TryGetValue("rates", out rr0)) rts = rr0 as Dictionary<string, object>;
+                            if (prim != "divine" && rts != null && rts.ContainsKey("divine")) toDiv = Convert.ToDouble(rts["divine"], CultureInfo.InvariantCulture);
+                        }
+                        foreach (Dictionary<string, object> l in (object[])r["lines"])
+                        {
+                            object pv; if (l.TryGetValue("primaryValue", out pv) && pv != null) v[S(l, "id")] = Convert.ToDouble(pv, CultureInfo.InvariantCulture) * toDiv;
+                            object sp, tc; if (l.TryGetValue("sparkline", out sp) && sp is Dictionary<string, object> && ((Dictionary<string, object>)sp).TryGetValue("totalChange", out tc) && tc != null)
+                                chg[S(l, "id")] = Convert.ToDouble(tc, CultureInfo.InvariantCulture);
+                        }
+                        foreach (Dictionary<string, object> it in (object[])r["items"])
+                        {
+                            var id = S(it, "id"); double val;
+                            if (v.TryGetValue(id, out val) && !items.ContainsKey(id)) { items[id] = new PxItem { Id = id, Name = S(it, "name"), Img = S(it, "image"), Cat = S(it, "category"), Dt = S(it, "detailsId"), Ty = type, V = val }; double c; if (chg.TryGetValue(id, out c)) items[id].Chg = c; }
+                        }
+                        if (rts != null)
+                        {
+                            Func<string, double> per = c => c == prim ? 1 : rts.ContainsKey(c) ? Convert.ToDouble(rts[c], CultureInfo.InvariantCulture) : 0;   // of c for 1 main
+                            double pd = per("divine"), pe = per("exalted"), pc = per("chaos");
+                            if (pd > 0 && pe > 0) ex = pe / pd;          // Exalted for 1 Divine
+                            if (pd > 0 && pc > 0) chaos = pc / pd;       // Chaos for 1 Divine
+                        }
+                    }
+                    catch { err = true; }
+                }
+                ui.BeginInvoke(new Action(() =>
+                {
+                    Busy = false; Err = err;
+                    if (items.Count > 0 && ex > 0)
+                    {
+                        Items = items; Ex = ex; if (chaos > 0) Chaos = chaos; At = DateTime.Now; PricesLeague = league; lock (pairs) pairs.Clear();
+                        try
+                        {
+                            var o = new Dictionary<string, object> { { "at", At.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) }, { "league", league }, { "ex", Ex }, { "chaos", Chaos },
+                                { "items", items.Values.Select(x => new Dictionary<string, object> { { "id", x.Id }, { "name", x.Name }, { "img", x.Img }, { "cat", x.Cat }, { "dt", x.Dt }, { "ty", x.Ty }, { "v", x.V }, { "chg", double.IsNaN(x.Chg) ? null : (object)x.Chg } }).ToArray() } };
+                            File.WriteAllText(System.IO.Path.Combine(dir, "prices.json"), new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(o), new UTF8Encoding(false));
+                        }
+                        catch { }
+                    }
+                    else Err = true;
+                    Log.Write("price refresh: " + items.Count + " items, 1 div = " + ex + " ex" + (err ? " (some failed)" : ""));
+                    done();
+                }));
+            });
+        }
+
+        // ---------- Best Selling Rate (owner 18 Dec): what 1 item fetches against Divine / Exalted / Chaos on poe.ninja ----------
+        // poe.ninja keeps pairs only against those three; each pair has its own rate (cheap items fetch more as Divine, 18 Dec)
+        public double Chaos;   // Chaos for 1 Divine
+        readonly Dictionary<string, KeyValuePair<DateTime, List<PxPair>>> pairs = new Dictionary<string, KeyValuePair<DateTime, List<PxPair>>>();
+        public List<PxPair> PairsNow(PxItem it)
+        {
+            KeyValuePair<DateTime, List<PxPair>> c;
+            lock (pairs) return it != null && pairs.TryGetValue(it.Id, out c) && (DateTime.Now - c.Key).TotalMinutes < 30 ? c.Value : null;
+        }
+        public void Pairs(PxItem it, Dispatcher ui, Action<List<PxPair>> done)
+        {
+            var have = PairsNow(it); if (have != null) { done(have); return; }
+            if (it == null || string.IsNullOrEmpty(it.Dt) || string.IsNullOrEmpty(it.Ty)) { done(null); return; }
+            string league = League; double ex = Ex, ch = Chaos;
+            Task.Run(() =>
+            {
+                List<PxPair> res = null;
+                try
+                {
+                    string t; using (var w = Web()) t = w.DownloadString("https://poe.ninja/poe2/api/economy/exchange/current/details?league=" + Uri.EscapeDataString(league) + "&type=" + Uri.EscapeDataString(it.Ty) + "&id=" + Uri.EscapeDataString(it.Dt));
+                    var j = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(t);
+                    // the league's main currency (Divine, or Exalted in Standard): the traded amount comes in it
+                    string prim = "divine"; double primDiv = 1;
+                    object co; if (j.TryGetValue("core", out co) && co is Dictionary<string, object>)
+                    {
+                        var cd = (Dictionary<string, object>)co; prim = S(cd, "primary") ?? "divine";
+                        object rr; if (prim != "divine" && cd.TryGetValue("rates", out rr) && rr is Dictionary<string, object> && ((Dictionary<string, object>)rr).ContainsKey("divine"))
+                            primDiv = Convert.ToDouble(((Dictionary<string, object>)rr)["divine"], CultureInfo.InvariantCulture);
+                    }
+                    res = new List<PxPair>();
+                    object ps; if (j.TryGetValue("pairs", out ps) && ps is object[])
+                        foreach (var po in (object[])ps)
+                        {
+                            var pd = po as Dictionary<string, object>; if (pd == null) continue;
+                            var x = new PxPair { Cur = S(pd, "id") };
+                            object rv; if (pd.TryGetValue("rate", out rv) && rv != null) x.Rate = Convert.ToDouble(rv, CultureInfo.InvariantCulture);
+                            object vv; if (pd.TryGetValue("volumePrimaryValue", out vv) && vv != null) x.Vol = Convert.ToDouble(vv, CultureInfo.InvariantCulture) * primDiv;
+                            double per = x.Cur == "divine" ? 1 : x.Cur == "exalted" ? ex : x.Cur == "chaos" ? ch : 0;   // of Cur for 1 Divine
+                            if (!double.IsNaN(x.Rate) && x.Rate > 0 && per > 0) x.Div = x.Rate / per;
+                            res.Add(x);
+                        }
+                    lock (pairs) pairs[it.Id] = new KeyValuePair<DateTime, List<PxPair>>(DateTime.Now, res);
+                }
+                catch (Exception ex2) { Log.Write("pairs " + it.Id + ": " + ex2.Message); res = null; }
+                ui.BeginInvoke(new Action(() => done(res)));
+            });
+        }
+
+        // the game's II / III mark on the higher grades that share their base orb's picture (owner 18 Dec: "like in the game")
+        static readonly string[] TierBases = { "Orb of Augmentation", "Orb of Transmutation", "Regal Orb", "Exalted Orb", "Chaos Orb" };
+        public static UIElement TierMark(PxItem it, double size)
+        {
+            if (it == null || it.Name == null) return null;
+            int n = it.Name.StartsWith("Greater ", StringComparison.Ordinal) ? 2 : it.Name.StartsWith("Perfect ", StringComparison.Ordinal) ? 3 : 0;
+            if (n == 0 || !TierBases.Contains(it.Name.Substring(8))) return null;
+            double h = Math.Round(size * 0.3), w = Math.Max(1.5, Math.Round(size * 0.055 * 2) / 2);
+            var sp = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, size * 0.04, size * 0.04), IsHitTestVisible = false };
+            sp.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 2, ShadowDepth = 0, Opacity = 1, Color = Colors.Black };
+            for (int i = 0; i < n; i++) sp.Children.Add(new Rectangle { Width = w, Height = h, Fill = Brushes.White, Margin = new Thickness(i == 0 ? 0 : w * 0.8, 0, 0, 0) });
+            return sp;
+        }
+
+        // item pictures are fetched only when shown, kept in cache\price\img
+        readonly Dictionary<string, BitmapSource> bmps = new Dictionary<string, BitmapSource>();
+        readonly Dictionary<string, List<Image>> waiting = new Dictionary<string, List<Image>>();
+        public Image Img(PxItem it, double size, Dispatcher ui)
+        {
+            var im = new Image { Width = size, Height = size };
+            RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality);
+            if (it == null || string.IsNullOrEmpty(it.Img)) return im;
+            var url = it.Img;
+            var f = System.IO.Path.Combine(imgDir, string.Join("_", System.Text.RegularExpressions.Regex.Replace(url, "^https?://[^/]+/", "").Split(System.IO.Path.GetInvalidFileNameChars())));
+            if (File.Exists(f)) { im.Source = Bmp(f); return im; }
+            List<Image> w;
+            if (waiting.TryGetValue(f, out w)) { w.Add(im); return im; }
+            waiting[f] = new List<Image> { im };
+            Task.Run(() =>
+            {
+                try { using (var c = Web()) File.WriteAllBytes(f, c.DownloadData(url)); } catch { }
+                ui.BeginInvoke(new Action(() =>
+                {
+                    List<Image> ws; if (!waiting.TryGetValue(f, out ws)) return; waiting.Remove(f);
+                    if (!File.Exists(f)) return;
+                    var b = Bmp(f); foreach (var x in ws) x.Source = b;
+                }));
+            });
+            return im;
+        }
+        BitmapSource Bmp(string f)
+        {
+            BitmapSource b;
+            if (bmps.TryGetValue(f, out b)) return b;
+            try { var bi = new BitmapImage(); bi.BeginInit(); bi.UriSource = new Uri(f); bi.CacheOption = BitmapCacheOption.OnLoad; bi.EndInit(); bi.Freeze(); b = bi; }
+            catch { b = null; }
+            bmps[f] = b; return b;
+        }
+
+        // prices in Divine (owner 18 Dec: Divine is the unit everywhere): small amounts keep 2 significant digits (0.0039)
+        public static string Div(double x)
+        {
+            if (x <= 0) return "0";
+            if (x >= 1) return Fmt(x);
+            int d = Math.Min(6, (int)Math.Ceiling(-Math.Log10(x)) + 1);
+            return Math.Round(x, d).ToString("0." + new string('#', d), CultureInfo.InvariantCulture);
+        }
+        public static string Fmt(double x)
+        {
+            var c = CultureInfo.InvariantCulture;
+            if (x >= 10000) return (x / 1000).ToString("0.#", c) + "k";
+            if (x >= 100) return x.ToString("0", c);
+            if (x >= 10) return x.ToString("0.#", c);
+            if (x >= 1) return x.ToString("0.##", c);
+            return x.ToString("0.###", c);
+        }
+    }
+
+    class Floater : Window
+    {
+        const double Orb = 44, Pad = 0;    // Pad: room above the orb (0 since 18 Dec: gear bottom-left, cross bottom-right)
+        readonly PriceData px;
+        readonly string stateFile;
+        readonly Action quit;
+        List<PxSlot> slots = new List<PxSlot>();
+        double ox = double.NaN, oy = double.NaN;   // the orb's top-left (DIPs)
+        bool open, up;                             // strip shown; strip grows upward from the orb
+        List<PxSlot> saved; string setTitle;
+        readonly HashSet<string> favs = new HashSet<string>();   // the pick list's stars (owner 18 Dec)
+        // the pages (owner 18 Dec): click the title -> 3 buttons
+        static readonly string[] PageNames = { "Best Exchange Rate", "Best Selling Rate", "Currency rankings" };
+        int page; string sellId; StackPanel sellBox, rankBox; bool sellCheap;   // sellCheap: the selling table cheapest first (owner 18 Dec menu)      // a set filled in from the game (ชุดรูปอักขระ): the owner's own list waits in saved
+        IntPtr hwnd, prevFg;
+        readonly Grid root = new Grid();
+        readonly DispatcherTimer topT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        readonly DispatcherTimer saveT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+
+        // collapsed parts
+        Border orbBox, power, gear, capBtn, confirm; Image orbImg; UIElement closeAsk;
+        public Action OpenSettings;
+        // strip parts
+        // the scan key (one key: item check + the runes page), set from the strip's bottom row (17 Dec)
+        public Func<string> GetKey; public Action StartCapture; public Action<string> FinishCapture;
+        bool capturing; DispatcherTimer capTimer; Border keyChip; TextBlock keyText; StackPanel leagueBox; Border leagueBtn; PopWin scanPop, leaguePop, pagePop;
+        WrapPanel strip; TextBlock status; StackPanel pick; TextBox q; StackPanel list; int pickSlot;
+        class El { public TextBlock Sub; public int I; public PxItem It; public Border Badge; public TextBlock Bt, Price; public Border Pill, X; public System.Windows.Shapes.Path Star; public Canvas Shine; public TranslateTransform ShineT; public StackPanel Col; public ToolTip Tip; public bool Editing; }
+        readonly List<El> els = new List<El>();
+
+        static SolidColorBrush B(string h) { return Look.B(h); }
+        static TextBlock T(string s, double size, string color, FontWeight? w = null)
+        {
+            var t = new TextBlock { Text = s, FontSize = size, Foreground = B(color), FontFamily = Look.Ui, VerticalAlignment = VerticalAlignment.Center };
+            if (w.HasValue) t.FontWeight = w.Value; return t;
+        }
+
+        public Floater(PriceData px, string stateFile, Action quit)
+        {
+            this.px = px; this.stateFile = stateFile; this.quit = quit;
+            WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true;
+            ShowInTaskbar = false; ShowActivated = false; ResizeMode = ResizeMode.NoResize; SizeToContent = SizeToContent.WidthAndHeight;
+            Left = -20000; Top = -20000; UseLayoutRounding = true;
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            PreviewKeyDown += (s, e) =>
+            {
+                if (!capturing) return;
+                e.Handled = true;
+                var k = e.Key == Key.System ? e.SystemKey : e.Key;
+                if (k == Key.Escape) { KeyCaptured(null); return; }
+                if (k == Key.LeftCtrl || k == Key.RightCtrl || k == Key.LeftAlt || k == Key.RightAlt || k == Key.LeftShift || k == Key.RightShift || k == Key.LWin || k == Key.RWin) return;
+                var m = Keyboard.Modifiers; string pre = ((m & ModifierKeys.Control) != 0 ? "Ctrl+" : "") + ((m & ModifierKeys.Alt) != 0 ? "Alt+" : "") + ((m & ModifierKeys.Shift) != 0 ? "Shift+" : "");
+                KeyCaptured(pre + ((System.Windows.Forms.Keys)KeyInterop.VirtualKeyFromKey(k)).ToString());
+            };
+            Content = root;
+            // every tooltip goes in our own window in front of the strip (18 Dec: WPF's tooltip showed BEHIND the topmost strip)
+            AddHandler(ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler(OnTip));
+            IsVisibleChanged += (s, e) => { if (!IsVisible) HideTip(); };
+            SourceInitialized += delegate
+            {
+                hwnd = new WindowInteropHelper(this).Handle;
+                NoActivate(true);
+            };
+            Loaded += delegate { LoadState(); ShowOrb(); };
+            SizeChanged += delegate { if (open) { if (up) Top = oy + Orb - ActualHeight; Clamp(); } };
+            topT.Tick += delegate { if (hwnd != IntPtr.Zero) Native.SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); };
+            topT.Start();
+            saveT.Tick += delegate { saveT.Stop(); SaveState(); };
+        }
+
+        void NoActivate(bool on)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            int ex = Native.GetWindowLong(hwnd, -20);
+            Native.SetWindowLong(hwnd, -20, on ? ex | 0x80 | 0x08000000 : (ex | 0x80) & ~0x08000000);   // tool window, no-activate
+        }
+        // typing needs the keyboard: take it for a moment, then hand it back to the game
+        void TakeKeys() { var fg = Native.GetForegroundWindow(); if (fg != hwnd) prevFg = fg; NoActivate(false); Activate(); }
+        void GiveKeys()
+        {
+            Keyboard.ClearFocus(); NoActivate(true);
+            if (prevFg != IntPtr.Zero) { Native.SetForegroundWindow(prevFg); prevFg = IntPtr.Zero; }
+        }
+
+        // ---------- remembered state: price.json ----------
+        void LoadState()
+        {
+            try
+            {
+                if (File.Exists(stateFile))
+                {
+                    var d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(File.ReadAllText(stateFile, Encoding.UTF8));
+                    object v;
+                    if (d.TryGetValue("x", out v)) ox = Convert.ToDouble(v, CultureInfo.InvariantCulture);
+                    if (d.TryGetValue("y", out v)) oy = Convert.ToDouble(v, CultureInfo.InvariantCulture);
+                    if (d.TryGetValue("leaguePick", out v) && v != null) px.Pick = Convert.ToString(v);
+                    if (d.TryGetValue("page", out v) && v != null) page = Math.Max(0, Math.Min(2, Convert.ToInt32(v)));
+                    if (d.TryGetValue("sell", out v) && v != null) sellId = Convert.ToString(v);
+                    if (d.TryGetValue("sellCheap", out v) && v is bool) sellCheap = (bool)v;
+                    if (d.TryGetValue("favs", out v) && v is object[]) foreach (var f in (object[])v) if (f != null) favs.Add(Convert.ToString(f));
+                    if (d.TryGetValue("slots", out v) && v is object[])
+                        slots = ((object[])v).OfType<Dictionary<string, object>>().Select(s => new PxSlot { Id = s.ContainsKey("id") ? Convert.ToString(s["id"]) : "", Q = s.ContainsKey("q") ? Math.Max(1, Convert.ToInt32(s["q"])) : 1 }).ToList();
+                }
+                else
+                {
+                    // first run: start from the list already picked in POE2BuildOverlay's price compare, if there is one
+                    var bo = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')), "POE2BuildOverlay", "build.json");
+                    if (File.Exists(bo))
+                    {
+                        var d = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(File.ReadAllText(bo, Encoding.UTF8).TrimStart('﻿'));
+                        object v; if (d.TryGetValue("price", out v) && v is object[])
+                            slots = ((object[])v).OfType<Dictionary<string, object>>().Select(s => new PxSlot { Id = s.ContainsKey("id") ? Convert.ToString(s["id"]) : "", Q = s.ContainsKey("q") ? Math.Max(1, Convert.ToInt32(s["q"])) : 1 }).ToList();
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Write("price state: " + ex.Message); }
+            if (slots.Count == 0) EmptySlots();
+            var wa = SystemParameters.WorkArea;
+            if (double.IsNaN(ox) || double.IsNaN(oy)) { ox = wa.Right - Orb - 24; oy = wa.Top + wa.Height * 0.55; }
+        }
+        // --test-price: the three looks as pictures (orb idle, orb hovered with the close question, strip with the picker)
+        public void Snap(string outBase)
+        {
+            LoadState(); px.Load();
+            if (px.Items.Count == 0 || px.Items.Values.All(i => double.IsNaN(i.Chg)) || px.Items.Values.All(i => string.IsNullOrEmpty(i.Dt))) { bool done = false; px.Refresh(Dispatcher, () => done = true); Pump(() => done, 40000); }
+            ShowOrb(); Save(outBase + "-orb.png");
+            orbBox.Opacity = 1; ShowBtns(true, true); Save(outBase + "-orbhover.png");
+            ShowBtns(false); Pump(() => false, 400); Save(outBase + "-orbout.png"); ShowBtns(true); Pump(() => false, 90); Save(outBase + "-orbmid.png"); Pump(() => false, 400); Save(outBase + "-orbin.png");
+            confirm.Visibility = Visibility.Visible; Save(outBase + "-confirm.png");
+            Expand(); Pump(() => false, 6000); Render(); Pump(() => false, 300); Save(outBase + "-strip.png"); if (els.Count > 0) { els[els.Count - 1].X.Visibility = Visibility.Visible; els[els.Count - 1].Badge.Visibility = Visibility.Visible; Save(outBase + "-hover.png"); els[els.Count - 1].X.Visibility = Visibility.Collapsed; }
+            if (px.Leagues.Count < 2) px.Leagues = new List<string> { "Conquerors of Wraeclast", "HC Conquerors of Wraeclast", "Standard", "Hardcore", "Early Access", "HC Early Access" };   // the real list, for the picture
+            { var keepS = slots; slots = new[] { "transmute", "greater-orb-of-transmutation", "perfect-orb-of-transmutation", "regal", "greater-regal-orb", "perfect-regal-orb", "greater-jewellers-orb" }.Select(id => new PxSlot { Id = id }).ToList();
+              Render(); UpdateLayout(); Save(outBase + "-tiers.png"); slots = keepS; Render(); }
+            { int keepP = page; string keepSell = sellId;
+              page = 2; Expand(); Pump(() => false, 300); Save(outBase + "-rank.png");
+              page = 1; sellId = "iron-rune"; Expand(); Pump(() => px.PairsNow(px.Any("iron-rune")) != null, 8000); FillSell(); Pump(() => false, 300); Save(outBase + "-sell.png");
+              sellCheap = true; FillSell(); Pump(() => false, 300); Save(outBase + "-sell-cheap.png"); sellCheap = false;
+              sellId = "mirror"; FillSell(); Pump(() => px.PairsNow(px.Any("mirror")) != null, 8000); FillSell(); Pump(() => false, 300); Save(outBase + "-sell-mirror.png");
+              page = 0; Expand(); Pump(() => false, 200); SavePop(pagePop, outBase + "-pages.png");
+              page = keepP; sellId = keepSell; page = 0; Expand(); Render(); }
+            SavePop(leaguePop, outBase + "-league.png"); SavePop(scanPop, outBase + "-scan.png");
+            pick.Visibility = Visibility.Visible; pickSlot = 0; Fill(); Pump(() => false, 6000); Save(outBase + "-pick.png");
+            q.Text = "อักขระ ชั้นสูง"; Fill(); Pump(() => false, 4000); Save(outBase + "-thai.png");
+            ShowRunes(new List<RuneReward> { new RuneReward { En = "Greater Orb of Transmutation", Th = "Orb of Transmutation ชั้นสูง", Q = 1 }, new RuneReward { En = "Greater Orb of Augmentation", Th = "Orb of Augmentation ชั้นสูง", Q = 1 },
+                new RuneReward { En = "Uncut Support Gem", Th = "หินเสริมหยาบ", Q = 1 }, new RuneReward { En = "Uncut Skill Gem", Th = "หินสกิลหยาบ", Q = 1 } });
+            Pump(() => false, 4000); Render(); Pump(() => false, 300); Save(outBase + "-runes.png");
+            OpenPick(3); Pump(() => false, 3000); Save(outBase + "-runes-pick.png");
+            // the owner's set of 17 Dec: Vision Rune / Greater Vision Rune are not on poe.ninja -> picture + "ไม่มีราคา"
+            px.LoadExtra(true);
+            ShowRunes(new[] { "Warding Rune of Protection", "Greater Inspiration Rune", "Greater Rebirth Rune", "Greater Vision Rune", "Inspiration Rune", "Rebirth Rune", "Vision Rune", "Exalted Orb" }
+                .Select(n => new RuneReward { En = n, Th = n, Q = 1 }).ToList());
+            Pump(() => false, 5000); Render(); Pump(() => false, 300); Save(outBase + "-runes8.png");
+            ClosePick(); capturing = true; KeyLook(); Pump(() => false, 300); SavePop(scanPop, outBase + "-key.png"); capturing = false; KeyLook();
+            // the owner's ค้าเงินตรา screen (17 Dec): Iron Rune 1 : 19 Exalted -> "ในเกม" under its price; the real game.json is put back after
+            var keepGame = new Dictionary<string, PriceData.GameRate>(px.Game);
+            RestoreSet(); ShowGameRate(new ExchRead { Want = "อักขระเหล็ก", Have = "Exalted Orb", Rate = "1:19", L = 1, R = 19 });
+            Pump(() => false, 3000); Render(); Pump(() => false, 300); Save(outBase + "-game.png");
+            px.Game = keepGame; px.SaveGame();
+        }
+        void Pump(Func<bool> until, int ms)
+        {
+            var end = DateTime.Now.AddMilliseconds(ms);
+            while (!until() && DateTime.Now < end)
+            {
+                var f = new DispatcherFrame();
+                Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => f.Continue = false));
+                Dispatcher.PushFrame(f); System.Threading.Thread.Sleep(30);
+            }
+        }
+        // the strip with a popup drawn where it opens (left of its button)
+        void SavePop(PopWin p, string f)
+        {
+            if (p == leaguePop) LeagueList();
+            var c = (FrameworkElement)p.Content; c.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); c.Arrange(new Rect(c.DesiredSize)); c.UpdateLayout();
+            var r = (FrameworkElement)root; r.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); r.Arrange(new Rect(r.DesiredSize)); r.UpdateLayout();
+            var at = p.Target.TranslatePoint(new Point(0, 0), r);
+            double cw = c.DesiredSize.Width, ch = c.DesiredSize.Height, x0 = Math.Max(0, cw + 8 - at.X);
+            int w = (int)Math.Ceiling(Math.Max(r.DesiredSize.Width + x0, x0 + at.X)) + 20, h = (int)Math.Ceiling(Math.Max(r.DesiredSize.Height, at.Y - 10 + ch)) + 20;
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(B("#FF3A4A3A"), null, new Rect(0, 0, w, h));
+                dc.DrawRectangle(new VisualBrush(r) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(10 + x0, 10, r.DesiredSize.Width, r.DesiredSize.Height));
+                dc.DrawRectangle(new VisualBrush(c) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(10 + x0 + at.X - 8 - cw, 10 + Math.Max(0, at.Y - 10), cw, ch));
+            }
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32); rtb.Render(dv);
+            var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
+            using (var fs = File.Create(f)) enc.Save(fs);
+        }
+        void Save(string f)
+        {
+            var r = (FrameworkElement)root; r.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); r.Arrange(new Rect(r.DesiredSize)); r.UpdateLayout();
+            int w = (int)Math.Ceiling(r.DesiredSize.Width) + 20, h = (int)Math.Ceiling(r.DesiredSize.Height) + 20;
+            var host = new Grid { Width = w, Height = h, Background = B("#FF3A4A3A") }; // game-ish backdrop
+            var vb = new VisualBrush(r) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, Viewbox = new Rect(0, 0, w - 20, h - 20), ViewboxUnits = BrushMappingMode.Absolute };
+            var rect = new Rectangle { Width = w - 20, Height = h - 20, Fill = vb, Margin = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+            host.Children.Add(rect); host.Measure(new Size(w, h)); host.Arrange(new Rect(0, 0, w, h)); host.UpdateLayout();
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32); rtb.Render(host);
+            var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
+            using (var fs = File.Create(f)) enc.Save(fs);
+        }
+
+        void EmptySlots() { slots = new List<PxSlot> { new PxSlot(), new PxSlot() }; }
+        void SaveSoon() { saveT.Stop(); saveT.Start(); }
+        void SaveState()
+        {
+            try
+            {
+                var o = new Dictionary<string, object> { { "x", Math.Round(ox, 1) }, { "y", Math.Round(oy, 1) }, { "leaguePick", px.Pick }, { "favs", favs.OrderBy(f => f).ToArray() }, { "page", page }, { "sell", sellId }, { "sellCheap", sellCheap },
+                    { "slots", (saved ?? slots).Select(s => new Dictionary<string, object> { { "id", s.Id }, { "q", s.Q } }).ToArray() } };
+                File.WriteAllText(stateFile, new JavaScriptSerializer().Serialize(o), new UTF8Encoding(false));
+            }
+            catch (Exception ex) { Log.Write("price save: " + ex.Message); }
+        }
+
+        void Clamp()
+        {
+            var wa = SystemParameters.VirtualScreenWidth > 0 ? new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight) : SystemParameters.WorkArea;
+            if (ActualWidth <= 0) return;
+            if (Left + ActualWidth > wa.Right) Left = Math.Max(wa.Left, wa.Right - ActualWidth);
+            if (Top + ActualHeight > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - ActualHeight);
+            if (Left < wa.Left) Left = wa.Left; if (Top < wa.Top) Top = wa.Top;
+        }
+
+        // ---------- dragging (a press that moves > 4 px drags, otherwise it is a click) ----------
+        void Draggable(FrameworkElement h, Action click)
+        {
+            Point start = new Point(); double sl = 0, st = 0; bool down = false, moved = false;
+            h.MouseLeftButtonDown += (s, e) =>
+            {
+                if (e.OriginalSource is TextBox) return;
+                down = true; moved = false; start = PointToScreenDip(); sl = Left; st = Top; h.CaptureMouse(); e.Handled = true;
+            };
+            h.MouseMove += (s, e) =>
+            {
+                if (!down) return;
+                var p = PointToScreenDip();
+                if (!moved && Math.Abs(p.X - start.X) + Math.Abs(p.Y - start.Y) < 4) return;
+                moved = true; Left = sl + p.X - start.X; Top = st + p.Y - start.Y;
+            };
+            h.MouseLeftButtonUp += (s, e) =>
+            {
+                if (!down) return;
+                down = false; h.ReleaseMouseCapture(); e.Handled = true;
+                if (moved) { Clamp(); ox = Left; oy = open ? (up ? Top + ActualHeight - Orb : Top) : Top + Pad; SaveSoon(); }
+                else if (click != null) click();
+            };
+        }
+        Point PointToScreenDip()
+        {
+            Native.POINT p; Native.GetCursorPos(out p);
+            var src = PresentationSource.FromVisual(this);
+            double d = src != null && src.CompositionTarget != null ? src.CompositionTarget.TransformToDevice.M11 : 1;
+            return new Point(p.X / d, p.Y / d);
+        }
+
+        // ---------- the orb ----------
+        void ShowOrb()
+        {
+            open = false; root.Children.Clear();
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            var g = new Grid { Width = Orb + 6, Height = Orb + 20 + Pad, Background = B("#01000000") };   // +11 below for the picture button (18 Dec)   // a hair of colour: the whole square takes the mouse
+            orbBox = new Border { Width = Orb, Height = Orb, CornerRadius = new CornerRadius(Orb / 2), Background = B("#FF101114"), BorderBrush = B("#FF5A4A30"), BorderThickness = new Thickness(1.5),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, Pad, 0, 0), Opacity = 0.55, Cursor = Cursors.Hand, ToolTip = "อัตราแลกเปลี่ยน · ลากย้ายได้" };
+            orbBox.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Opacity = 0.7 };
+            orbImg = new Image { Source = VaalImage(), Width = Orb * 0.78, Height = Orb * 0.78 };
+            RenderOptions.SetBitmapScalingMode(orbImg, BitmapScalingMode.HighQuality);
+            orbBox.Child = orbImg;
+            g.Children.Add(orbBox);
+            power = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = B("#FFB33A3A"), BorderBrush = B("#FF101114"), BorderThickness = new Thickness(1.5),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 11), Visibility = Visibility.Hidden, Cursor = Cursors.Hand, ToolTip = "ปิดโปรแกรม" };
+            power.Child = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L6,6 M6,0 L0,6"), Stroke = Brushes.White, StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };   // a cross, bottom-right (owner 18 Dec)
+            power.MouseLeftButtonUp += (s, e) => { e.Handled = true; ShowConfirm(); };
+            power.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            g.Children.Add(power);
+            gear = GearBtn(); gear.Margin = new Thickness(0, 0, 0, 11); g.Children.Add(gear); capBtn = CapBtn(); g.Children.Add(capBtn); btnsOn = false;
+            // the gear and the cross come out on a right click (owner 18 Dec), and go when the mouse leaves
+            g.MouseEnter += delegate { orbBox.Opacity = 1; };
+            g.MouseLeave += delegate { if (confirm == null || confirm.Visibility != Visibility.Visible) { orbBox.Opacity = 0.55; ShowBtns(false); } };
+            g.MouseRightButtonUp += (s, e) => { e.Handled = true; if (confirm.Visibility != Visibility.Visible) ShowBtns(!btnsOn); };
+            Draggable(orbBox, Expand);
+            row.Children.Add(g);
+            confirm = new Border { Background = B("#F216171B"), BorderBrush = B("#FF5A2A2A"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 8),
+                Margin = new Thickness(8, 2 + Pad, 0, 0), VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
+            var cs = new StackPanel();
+            cs.Children.Add(T("ปิดโปรแกรม POE2Triage?", 12.5, "#FFFFFF"));
+            var bs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            bs.Children.Add(Btn("ปิดเลย", "#FFB33A3A", "#FFFFFF", () => quit()));
+            var no = Btn("ไม่ปิด", "#FF262A33", "#DDDDDD", HideConfirm); no.Margin = new Thickness(6, 0, 0, 0); bs.Children.Add(no);
+            cs.Children.Add(bs); confirm.Child = cs; closeAsk = cs;
+            row.Children.Add(confirm);
+            root.Children.Add(row);
+            Left = ox; Top = oy - Pad;
+        }
+        // the settings button, bottom-left (owner 18 Dec; the cross is bottom-right), bright-muted colour
+        Border GearBtn()
+        {
+            var b = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = B("#FF1E222B"), BorderBrush = B("#FF4A4F5A"), BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Hidden, Cursor = Cursors.Hand, ToolTip = "ตั้งค่าคะแนน MOD" };
+            // a plain gear (owner 18 Dec: the gear with arrows looked odd) = Windows' own Settings symbol
+            var ic = new TextBlock { Text = "\uE713", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Width = 11, Height = 11, LineHeight = 11, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, TextAlignment = TextAlignment.Center,
+                Foreground = B("#FFD6CFC2"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new Point(0.5, 0.5) };
+            var turn = new RotateTransform(); ic.RenderTransform = turn; b.Child = ic;
+            // slow turn while the mouse is on it (owner 18 Dec): one round in 4 s, stops where it is
+            b.MouseEnter += delegate { var a = turn.Angle % 360; turn.BeginAnimation(RotateTransform.AngleProperty, new System.Windows.Media.Animation.DoubleAnimation(a, a + 360, new Duration(TimeSpan.FromSeconds(4))) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever }); };
+            b.MouseLeave += delegate { var a = turn.Angle; turn.BeginAnimation(RotateTransform.AngleProperty, null); turn.Angle = a; };
+            b.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Look.C("#FFD6CFC2"), BlurRadius = 7, ShadowDepth = 0, Opacity = 0.35 };
+            b.MouseEnter += (s, e) => b.Background = B("#FF2A2F3A"); b.MouseLeave += (s, e) => b.Background = B("#FF1E222B");
+            b.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            b.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (OpenSettings != null) OpenSettings(); };
+            return b;
+        }
+        // the picture button, bottom centre under the orb (owner 18 Dec, their icon: four corner brackets round a picture)
+        Border CapBtn()
+        {
+            var b = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = B("#FF1E222B"), BorderBrush = B("#FF4A4F5A"), BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Hidden, Cursor = Cursors.Hand, ToolTip = "แคปหน้าจอ / วางภาพ" };
+            var ink = B("#FFD6CFC2");
+            var c = new Canvas { Width = 24, Height = 24 };
+            c.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("M4,9 V7 A3,3 0 0 1 7,4 H9 M15,4 H17 A3,3 0 0 1 20,7 V9 M20,15 V17 A3,3 0 0 1 17,20 H15 M9,20 H7 A3,3 0 0 1 4,17 V15"), Stroke = ink, StrokeThickness = 2.2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+            c.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("F0 M9.8,8 H14.2 A1.8,1.8 0 0 1 16,9.8 V14.2 A1.8,1.8 0 0 1 14.2,16 H9.8 A1.8,1.8 0 0 1 8,14.2 V9.8 A1.8,1.8 0 0 1 9.8,8 Z M9.3,14.6 L11.3,12.3 L12.4,13.4 L13.8,11.6 L14.8,12.9 V14.6 Z"), Fill = ink });
+            b.Child = new Viewbox { Width = 13, Height = 13, Child = c, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            b.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Look.C("#FFD6CFC2"), BlurRadius = 7, ShadowDepth = 0, Opacity = 0.35 };
+            b.MouseEnter += (s, e) => b.Background = B("#FF2A2F3A"); b.MouseLeave += (s, e) => b.Background = B("#FF1E222B");
+            b.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            b.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (confirm.Visibility == Visibility.Visible && confirm.Child != closeAsk) HideConfirm(); else ShowCapMenu(); };
+            return b;
+        }
+        // pop in: fade + grow from 60% with a small overshoot, the gear first then the cross; out: fade + shrink, then hidden
+        bool btnsOn;
+        void ShowBtns(bool on, bool instant = false)
+        {
+            if (gear == null) return;
+            btnsOn = on; int k = 0;
+            foreach (var b in new[] { gear, capBtn, power })
+            {
+                var st = b.RenderTransform as ScaleTransform;
+                if (st == null) { st = new ScaleTransform(0.6, 0.6); b.RenderTransform = st; b.RenderTransformOrigin = new Point(0.5, 0.5); b.Opacity = 0; }
+                if (instant) { b.BeginAnimation(OpacityProperty, null); st.BeginAnimation(ScaleTransform.ScaleXProperty, null); st.BeginAnimation(ScaleTransform.ScaleYProperty, null); b.Opacity = on ? 1 : 0; st.ScaleX = st.ScaleY = on ? 1 : 0.6; b.Visibility = on ? Visibility.Visible : Visibility.Hidden; continue; }
+                var delay = TimeSpan.FromMilliseconds(on ? 50 * k++ : 0);
+                var dur = TimeSpan.FromMilliseconds(on ? 220 : 130);
+                var fade = new System.Windows.Media.Animation.DoubleAnimation(on ? 1 : 0, dur) { BeginTime = delay };
+                System.Windows.Media.Animation.IEasingFunction ease = on ? (System.Windows.Media.Animation.IEasingFunction)new System.Windows.Media.Animation.BackEase { Amplitude = 0.45, EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } : new System.Windows.Media.Animation.QuadraticEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseIn };
+                var grow = new System.Windows.Media.Animation.DoubleAnimation(on ? 1 : 0.6, dur) { BeginTime = delay, EasingFunction = ease };
+                var bb = b;
+                if (on) bb.Visibility = Visibility.Visible;
+                else fade.Completed += delegate { if (!btnsOn) bb.Visibility = Visibility.Hidden; };
+                bb.BeginAnimation(OpacityProperty, fade);
+                st.BeginAnimation(ScaleTransform.ScaleXProperty, grow); st.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+            }
+        }
+        // the question opens on the side with room (orb on the right half of the screen = to its left), the orb stays put
+        void ShowConfirm() { confirm.Child = closeAsk; confirm.BorderBrush = B("#FF5A2A2A"); ShowSide(); }
+        // the picture button's two choices (18 Dec): capture part of the screen / the picture copied to the clipboard
+        void ShowCapMenu()
+        {
+            var sp = new StackPanel();
+            Func<string, string, Action, Border> item = (icon, text, act) =>
+            {
+                var b = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4, 12, 5), Cursor = Cursors.Hand, Background = B("#01000000") };
+                var r = new StackPanel { Orientation = Orientation.Horizontal };
+                var ic = T(icon, 13, "#D6CFC2"); ic.FontFamily = new FontFamily("Segoe MDL2 Assets"); ic.Margin = new Thickness(0, 0, 8, 0); r.Children.Add(ic);
+                r.Children.Add(T(text, 12.5, "#F3E9DC")); b.Child = r;
+                b.MouseEnter += (s, e) => b.Background = B("#FF262C38"); b.MouseLeave += (s, e) => b.Background = B("#01000000");
+                b.MouseLeftButtonDown += (s, e) => e.Handled = true;
+                b.MouseLeftButtonUp += (s, e) => { e.Handled = true; HideConfirm(); ShowBtns(false); act(); };
+                return b;
+            };
+            sp.Children.Add(item("\uE7A8", "แคปหน้าจอ (ลากเลือก)", () => Pics.Snip(this)));
+            sp.Children.Add(item("\uE77F", "วางภาพที่ก๊อปไว้", () => { if (!Pics.Paste(this)) ShowHint("ไม่มีภาพในคลิปบอร์ด"); }));
+            confirm.Child = sp; confirm.BorderBrush = B("#FF3A3F4A"); ShowSide();
+        }
+        void ShowHint(string text)
+        {
+            var t = T(text, 12.5, "#FFC27A"); confirm.Child = t; confirm.BorderBrush = B("#FF6A5A3A"); ShowSide();
+            var k = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.8) }; k.Tick += delegate { k.Stop(); if (confirm.Child == t) HideConfirm(); }; k.Start();
+        }
+        void ShowSide()
+        {
+            var row = (StackPanel)confirm.Parent; var g = row.Children[row.Children.Count - 1 - row.Children.IndexOf(confirm)];
+            bool left = ox + Orb / 2 > SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth / 2;
+            row.Children.Clear();
+            if (left) { row.Children.Add(confirm); row.Children.Add(g); confirm.Margin = new Thickness(0, 2 + Pad, 8, 0); }
+            else { row.Children.Add(g); row.Children.Add(confirm); confirm.Margin = new Thickness(8, 2 + Pad, 0, 0); }
+            confirm.Visibility = Visibility.Visible; orbBox.Opacity = 1; ShowBtns(true);
+            UpdateLayout(); Left = left ? ox - (ActualWidth - (Orb + 6)) : ox;
+        }
+        void HideConfirm()
+        {
+            confirm.Visibility = Visibility.Collapsed; UpdateLayout(); Left = ox;
+            if (!IsMouseOver) { orbBox.Opacity = 0.55; ShowBtns(false); }
+        }
+        static Border Btn(string s, string bg, string fg, Action a)
+        {
+            var b = new Border { Background = B(bg), CornerRadius = new CornerRadius(5), Padding = new Thickness(10, 3, 10, 4), Cursor = Cursors.Hand };
+            b.Child = T(s, 12, fg, FontWeights.SemiBold);
+            b.MouseLeftButtonUp += (o, e) => { e.Handled = true; a(); };
+            return b;
+        }
+        static UIElement PowerIcon(double s)
+        {
+            var p = new System.Windows.Shapes.Path { Stroke = Brushes.White, StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Width = s, Height = s, Stretch = Stretch.Uniform,
+                Data = Geometry.Parse("M12,3 L12,12 M6.3,7.3 A8,8 0 1 0 17.7,7.3"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            return p;
+        }
+        static BitmapSource vaal;
+        static BitmapSource VaalImage()
+        {
+            if (vaal != null) return vaal;
+            try
+            {
+                var f = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vaal.ico");
+                var dec = BitmapDecoder.Create(new Uri(f), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                vaal = dec.Frames.OrderByDescending(x => x.PixelWidth).Where(x => x.PixelWidth <= 128).FirstOrDefault() ?? dec.Frames[0];
+            }
+            catch { }
+            return vaal;
+        }
+
+        // ---------- the strip ----------
+        void Expand()
+        {
+            KillPops(); HideTip(); open = true; root.Children.Clear();
+            IsVisibleChanged -= HidePops; IsVisibleChanged += HidePops;
+            var wa = SystemParameters.WorkArea;
+            up = oy + Orb / 2 > wa.Top + wa.Height / 2;   // lower half of the screen: open upward
+            var card = new Border { Background = B("#F716171B"), BorderBrush = B("#FF2C2E35"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 8, 10, 10), Margin = new Thickness(0, 0, 6, 6) };
+            card.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 4, Opacity = 0.7 };
+            var sp = new StackPanel();
+            // header: title · price time and rate · ↻ · — (fold back to the orb)
+            var head = new DockPanel { Background = B("#01000000"), Cursor = Cursors.SizeAll, LastChildFill = true };
+            // ↻ and — as round buttons that stand out (owner 17 Dec)
+            var min = RoundBtn("ย่อเป็นไอคอน");
+            min.Child = new Rectangle { Width = 10, Height = 2, Fill = B("#FFE2E6EE"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            min.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            min.MouseLeftButtonUp += (s, e) => { e.Handled = true; Collapse(); };
+            var hl = new StackPanel { Orientation = Orientation.Horizontal };
+            // the title = a button: click -> the 3 pages
+            var tbtn = new StackPanel { Orientation = Orientation.Horizontal, Cursor = Cursors.Hand, Background = B("#01000000"), ToolTip = "เปลี่ยนหน้า" };
+            var tt = T(PageNames[page], 13.5, "#F08A3C", FontWeights.Bold); tt.VerticalAlignment = VerticalAlignment.Center; tbtn.Children.Add(tt);
+            var chev = T("\uE70D", 9, "#F08A3C"); chev.FontFamily = new FontFamily("Segoe MDL2 Assets"); chev.VerticalAlignment = VerticalAlignment.Center; chev.Margin = new Thickness(5, 2, 0, 0); tbtn.Children.Add(chev);
+            tbtn.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            tbtn.MouseLeftButtonUp += (s, e) => { e.Handled = true; TogglePop(pagePop); };
+            hl.Children.Add(tbtn);
+            var pm = new StackPanel { MinWidth = 190 };
+            for (int pi = 0; pi < PageNames.Length; pi++)
+            {
+                int n = pi; bool cur = n == page;
+                var r = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(10, 5, 10, 6), Margin = new Thickness(0, 0, 0, 2), Cursor = Cursors.Hand, Background = B(cur ? "#FF2A2410" : "#00000000") };
+                r.Child = T(PageNames[n], 13, cur ? "#FFEFCF6A" : "#FFD6DBE4", cur ? FontWeights.SemiBold : FontWeights.Normal);
+                if (!cur) { r.MouseEnter += (s, e) => r.Background = B("#FF262C38"); r.MouseLeave += (s, e) => r.Background = B("#00000000"); }
+                r.MouseLeftButtonDown += (s, e) => e.Handled = true;
+                r.MouseLeftButtonUp += (s, e) => { e.Handled = true; ClosePops(); if (n != page) { page = n; SaveSoon(); ClosePick(); Expand(); } };
+                pm.Children.Add(r);
+            }
+            pagePop = Pop(tbtn, pm); pagePop.Below = true;
+            var rf = RoundBtn("ดึงราคาใหม่ตอนนี้"); rf.Margin = new Thickness(8, 0, 0, 0);
+            var rfi = T("\uE72C", 11.5, "#FFE2E6EE"); rfi.FontFamily = new FontFamily("Segoe MDL2 Assets"); rfi.HorizontalAlignment = HorizontalAlignment.Center; rfi.VerticalAlignment = VerticalAlignment.Center; rf.Child = rfi;
+            rf.MouseLeftButtonUp += (s, e) => { e.Handled = true; Refresh(); };
+            hl.Children.Add(rf);
+            status = T("", 11.5, "#8A8F99"); status.Margin = new Thickness(8, 0, 4, 0); status.VerticalAlignment = VerticalAlignment.Center; hl.Children.Add(status);
+            head.Children.Add(hl);
+            Draggable(head, null);
+            sp.Children.Add(head);
+            strip = null; els.Clear(); sellBox = rankBox = null;
+            if (page == 0) { strip = new WrapPanel { Margin = new Thickness(0, 2, 0, 0), MaxWidth = 640 }; sp.Children.Add(strip); }   /* 8 slots + "+ ล้าง" on one row (17 Dec: 560 dropped ล้าง to a 2nd row) */
+            else if (page == 1) { sellBox = new StackPanel { Margin = new Thickness(0, 6, 0, 0), Width = 340, HorizontalAlignment = HorizontalAlignment.Left }; sp.Children.Add(sellBox); }
+            else { rankBox = new StackPanel { Margin = new Thickness(0, 6, 0, 0) }; sp.Children.Add(rankBox); }
+            // the item picker (opens under the strip on clicking a picture or +)
+            pick = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Width = 380, HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
+            var pr = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
+            var px2 = T("", 12, "#9A8F86"); px2.FontFamily = new FontFamily("Segoe MDL2 Assets"); px2.Margin = new Thickness(8, 0, 2, 0); px2.Cursor = Cursors.Hand; px2.ToolTip = "ปิด";
+            px2.MouseLeftButtonUp += (s, e) => ClosePick();
+            DockPanel.SetDock(px2, Dock.Right); pr.Children.Add(px2);
+            q = new TextBox { FontSize = 13, Padding = new Thickness(6, 3, 6, 3), Background = B("#FF1E2024"), Foreground = B("#FFF3E9DC"), CaretBrush = B("#FFF3E9DC"), BorderBrush = B("#FF5A5F6A"), FontFamily = Look.Ui, ToolTip = "พิมพ์ชื่อของ ไทยหรืออังกฤษ เช่น อักขระ, ลางบอกเหตุ, divine" };
+            q.TextChanged += delegate { Fill(); };
+            q.PreviewMouseLeftButtonDown += delegate { TakeKeys(); q.Focus(); };
+            q.KeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Escape) ClosePick();
+                else if (e.Key == Key.Return) { var f1 = list.Children.OfType<Border>().FirstOrDefault(); if (f1 != null) Choose((string)f1.Tag); }
+            };
+            pr.Children.Add(q); pick.Children.Add(pr);
+            var sv = new ScrollViewer { MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            list = new StackPanel(); sv.Content = list; pick.Children.Add(sv);
+            if (page != 2) sp.Children.Add(pick);
+            // the gold "back to our list" button sits in the header now (the bottom row is gone, 18 Dec)
+            if (saved != null && page == 0)
+            {
+                // icon only (owner 17 Dec): a small gold circle with the "back" arrow
+                var chip = new Border { Width = 20, Height = 20, Background = B("#FF2A2410"), BorderBrush = B("#FF6A5A2A"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+                    Margin = new Thickness(4, 0, 0, 0), Cursor = Cursors.Hand, ToolTip = "กลับรายการเดิม (ก่อน" + setTitle + ")", VerticalAlignment = VerticalAlignment.Center };
+                var ic = T("\uE7A7", 10.5, "#EFCF6A"); ic.FontFamily = new FontFamily("Segoe MDL2 Assets"); ic.HorizontalAlignment = HorizontalAlignment.Center; ic.VerticalAlignment = VerticalAlignment.Center;
+                chip.Child = ic;
+                chip.MouseEnter += (s, e) => chip.Background = B("#FF3A3216"); chip.MouseLeave += (s, e) => chip.Background = B("#FF2A2410");
+                chip.MouseLeftButtonDown += (s, e) => e.Handled = true;
+                chip.MouseLeftButtonUp += (s, e) => { e.Handled = true; RestoreSet(); };
+                hl.Children.Add(chip);
+            }
+            // right column (owner's drawing 18 Dec): ① fold to the orb ② scan key (barcode) ③ league (compass); ② ③ open a popup
+            var side = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+            side.Children.Add(min);
+            var scanBtn = RoundBtn("ปุ่มสแกนไอเทม"); scanBtn.Margin = new Thickness(0, 20, 0, 0); scanBtn.Child = Icon(BarcodeIcon, 12);
+            var lgBtn = RoundBtn(""); lgBtn.Margin = new Thickness(0, 20, 0, 0); lgBtn.Child = Icon(CompassIcon, 13); leagueBtn = lgBtn;
+            side.Children.Add(scanBtn); side.Children.Add(lgBtn);
+            // ② the scan key
+            keyText = T("", 11.5, "#D6DBE4"); keyText.VerticalAlignment = VerticalAlignment.Center;
+            keyChip = new Border { CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1, 1, 1, 2), Padding = new Thickness(7, 1, 7, 2), Cursor = Cursors.Hand, Child = keyText, HorizontalAlignment = HorizontalAlignment.Left,
+                ToolTip = "คลิกแล้วกดปุ่มใหม่ (Esc = ยกเลิก)" };
+            keyChip.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            keyChip.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (capturing) KeyCaptured(null); else BeginCapture(); };
+            KeyLook();
+            var sc = new StackPanel();
+            sc.Children.Add(T("ปุ่มสแกนไอเทม", 12.5, "#F08A3C", FontWeights.Bold));
+            var sh = T("ใช้ทั้งเช็คไอเทม และสแกนหน้า\nชุดรูปอักขระ / ค้าเงินตรา", 11, "#8A8F99"); sh.Margin = new Thickness(0, 2, 0, 8); sc.Children.Add(sh);
+            sc.Children.Add(keyChip);
+            var sh2 = T("คลิกที่ปุ่มแล้วกดปุ่มใหม่ · Esc = ยกเลิก", 11, "#6E737D"); sh2.Margin = new Thickness(0, 6, 0, 0); sc.Children.Add(sh2);
+            scanPop = Pop(scanBtn, sc);
+            scanBtn.MouseLeftButtonUp += (s, e) => { e.Handled = true; TogglePop(scanPop); };
+            // ③ the league
+            var lc = new StackPanel { MinWidth = 210 };
+            lc.Children.Add(T("ลีกที่ใช้ดึงราคา", 12.5, "#F08A3C", FontWeights.Bold));
+            leagueBox = new StackPanel { Margin = new Thickness(0, 6, 0, 0) }; lc.Children.Add(leagueBox);
+            leaguePop = Pop(lgBtn, lc);
+            lgBtn.MouseLeftButtonUp += (s, e) => { e.Handled = true; TogglePop(leaguePop); };
+            LeagueLook();
+
+            var body = new Grid();
+            body.ColumnDefinitions.Add(new ColumnDefinition()); body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(side, 1); body.Children.Add(sp); body.Children.Add(side);
+            card.Child = body; root.Children.Add(card);
+            Render();
+            UpdateLayout();
+            Left = ox; Top = up ? oy + Orb - ActualHeight : oy; Clamp();
+            Maybe();
+        }
+        Border RoundBtn(string tip)
+        {
+            var b = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = B("#FF262A33"), BorderBrush = B("#FF3A3F4A"), BorderThickness = new Thickness(1), Cursor = Cursors.Hand, ToolTip = tip, VerticalAlignment = VerticalAlignment.Center };
+            b.MouseEnter += (s, e) => b.Background = B("#FF343946"); b.MouseLeave += (s, e) => b.Background = B("#FF262A33");
+            b.MouseLeftButtonDown += (s, e) => e.Handled = true;
+            return b;
+        }
+        public static string KeyThai(string k)
+        {
+            return (k ?? "MButton").Replace("MButton", "ปุ่มเมาส์กลาง").Replace("XButton1", "ปุ่มข้างเมาส์ (ถอยหลัง)").Replace("XButton2", "ปุ่มข้างเมาส์ (ไปหน้า)");
+        }
+        void LeagueLook()
+        {
+            if (leagueBtn == null) return;
+            leagueBtn.ToolTip = "ลีก: " + (string.IsNullOrEmpty(px.Pick) ? "อัตโนมัติ · " + px.League : px.League);
+            if (leaguePop != null && leaguePop.IsVisible) LeagueList();
+        }
+        void LeagueList()
+        {
+            leagueBox.Children.Clear();
+            var names = new List<string> { "" }; names.AddRange(px.Leagues);
+            if (!string.IsNullOrEmpty(px.Pick) && !px.Leagues.Contains(px.Pick)) names.Add(px.Pick);
+            foreach (var n in names)
+            {
+                var name = n; bool cur = name == px.Pick;
+                var r = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 3, 8, 4), Margin = new Thickness(0, 0, 0, 2), Cursor = Cursors.Hand, Background = B(cur ? "#FF2A2410" : "#00000000") };
+                r.Child = T(name == "" ? "อัตโนมัติ (ตอนนี้ " + (px.Auto ?? px.League) + ")" : name, 12, cur ? "#FFEFCF6A" : "#FFD6DBE4", cur ? FontWeights.SemiBold : FontWeights.Normal);
+                if (!cur) { r.MouseEnter += (s, e) => r.Background = B("#FF262C38"); r.MouseLeave += (s, e) => r.Background = B("#00000000"); }
+                r.MouseLeftButtonDown += (s, e) => e.Handled = true;
+                r.MouseLeftButtonUp += (s, e) =>
+                {
+                    e.Handled = true; ClosePops();
+                    if (name == px.Pick) return;
+                    px.Pick = name; SaveSoon(); LeagueLook(); Refresh();
+                };
+                leagueBox.Children.Add(r);
+            }
+        }
+        // a small panel to the left of its button (18 Dec: a WPF Popup opened BEHIND the topmost strip in the game);
+        // an owned window always stays in front of its owner, and never takes the focus from the game
+        public class PopWin : Window
+        {
+            public UIElement Target; readonly Window owner; public bool Below;
+            public PopWin(Window owner, UIElement target, UIElement content)
+            {
+                this.owner = owner; Target = target;
+                WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
+                ResizeMode = ResizeMode.NoResize; SizeToContent = SizeToContent.WidthAndHeight; UseLayoutRounding = true; Left = -20000; Top = -20000;
+                var box = new Border { Background = B("#F816171B"), BorderBrush = B("#FF3A3F4A"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 10, 10), Margin = new Thickness(0, 0, 8, 8), Child = content };
+                box.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 12, ShadowDepth = 3, Opacity = 0.7 };
+                TextOptions.SetTextFormattingMode(box, TextFormattingMode.Display);
+                Content = box;
+                SourceInitialized += delegate { var h = new WindowInteropHelper(this).Handle; Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x80 | 0x08000000); };
+            }
+            public void Open()
+            {
+                if (Owner == null && owner.IsVisible) Owner = owner;   // owned = always in front of the strip
+                Opacity = 0; Show(); UpdateLayout();
+                // right edge 8 px left of the button, top 10 px above it; kept on the screen
+                var pt = Target.TranslatePoint(new Point(0, 0), owner);
+                double x = owner.Left + pt.X - 8 - ActualWidth + 8, y = owner.Top + pt.Y - 10;
+                var wa = SystemParameters.WorkArea;
+                if (Below) { x = owner.Left + pt.X - 12; y = owner.Top + pt.Y + ((FrameworkElement)Target).ActualHeight + 2; }
+                if (x < wa.Left && !Below) x = owner.Left + pt.X + ((FrameworkElement)Target).ActualWidth + 8;
+                y = Math.Max(wa.Top, Math.Min(y, wa.Bottom - ActualHeight)); x = Math.Max(wa.Left, Math.Min(x, wa.Right - ActualWidth));
+                Left = x; Top = y;
+                BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
+            }
+        }
+        PopWin Pop(UIElement target, UIElement content) { var w = new PopWin(this, target, content); w.AddHandler(ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler(OnTip)); return w; }
+
+        // ---------- tooltips: a small owned window (always in front of the strip, the mouse goes through it) ----------
+        Window tipWin; Border tipBox; ContentControl tipCc; FrameworkElement tipFor; ToolTip tipFrom; object tipKept;
+        public void OnTip(object sender, ToolTipEventArgs e)
+        {
+            var fe = e.Source as FrameworkElement; if (fe == null) return;
+            e.Handled = true;   // no WPF tooltip
+            HideTip();
+            object c = fe.ToolTip; var t = c as ToolTip;
+            if (tipWin == null)
+            {
+                tipCc = new ContentControl { FontFamily = Look.Ui, FontSize = 12 };
+                tipBox = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = tipCc, Margin = new Thickness(0, 0, 6, 6) };
+                tipBox.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 8, ShadowDepth = 2, Opacity = 0.6 };
+                TextOptions.SetTextFormattingMode(tipBox, TextFormattingMode.Display);
+                tipWin = new Window { WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true, ShowInTaskbar = false, ShowActivated = false,
+                    ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight, Left = -20000, Top = -20000, Content = tipBox, IsHitTestVisible = false };
+                tipWin.SourceInitialized += delegate { var h = new WindowInteropHelper(tipWin).Handle; Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x20 | 0x80 | 0x08000000); };
+            }
+            if (t != null)
+            {
+                tipKept = t.Content; tipFrom = t; t.Content = null;   // an element can have one parent: borrowed, given back on hide
+                tipBox.Background = t.Background ?? B("#FF141518"); tipBox.BorderBrush = t.BorderBrush ?? B("#FF5A4A32"); tipBox.Padding = t.Padding; tipCc.Foreground = t.Foreground ?? B("#FFF3E9DC");
+                tipCc.Content = tipKept is string ? new TextBlock { Text = (string)tipKept, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 } : tipKept;
+            }
+            else
+            {
+                tipBox.Background = B("#FF141518"); tipBox.BorderBrush = B("#FF3A3F4A"); tipBox.Padding = new Thickness(8, 4, 8, 5); tipCc.Foreground = B("#FFF3E9DC");
+                tipCc.Content = c is string ? new TextBlock { Text = (string)c, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 } : c;
+            }
+            var w = Window.GetWindow(fe) ?? this;
+            if (tipWin.Owner == null && IsVisible) tipWin.Owner = this;
+            tipWin.Opacity = 0; tipWin.Show(); tipWin.UpdateLayout();
+            var m = Mouse.GetPosition(w); double x = w.Left + m.X + 12, y = w.Top + m.Y + 22;
+            var wa = SystemParameters.WorkArea;
+            if (y + tipWin.ActualHeight > wa.Bottom) y = w.Top + m.Y - 8 - tipWin.ActualHeight;   // no room below: above the mouse
+            x = Math.Max(wa.Left, Math.Min(x, wa.Right - tipWin.ActualWidth));
+            tipWin.Left = x; tipWin.Top = Math.Max(wa.Top, y);
+            tipWin.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(100)));
+            tipFor = fe; fe.MouseLeave += TipLeave; fe.PreviewMouseDown += TipLeave;
+        }
+        void TipLeave(object s, EventArgs e) { HideTip(); }
+        public void HideTip()
+        {
+            if (tipFor != null) { tipFor.MouseLeave -= TipLeave; tipFor.PreviewMouseDown -= TipLeave; tipFor = null; }
+            if (tipWin != null && tipWin.IsVisible) tipWin.Hide();
+            if (tipCc != null) tipCc.Content = null;
+            if (tipFrom != null) { if (tipFrom.Content == null) tipFrom.Content = tipKept; tipFrom = null; tipKept = null; }
+        }
+        void TogglePop(PopWin p)
+        {
+            bool on = !p.IsVisible; ClosePops(); if (!on) return;
+            if (p == leaguePop) LeagueList();
+            p.Open();
+        }
+        void ClosePops()
+        {
+            if (capturing) KeyCaptured(null);
+            if (scanPop != null) scanPop.Hide();
+            if (leaguePop != null) leaguePop.Hide();
+            if (pagePop != null) pagePop.Hide();
+        }
+        // the strip is built again: its old panels go
+        void KillPops()
+        {
+            if (capturing) KeyCaptured(null);
+            foreach (var w in new[] { scanPop, leaguePop, pagePop }) if (w != null) { try { w.Close(); } catch { } }
+            scanPop = leaguePop = pagePop = null;
+        }
+        void HidePops(object s, DependencyPropertyChangedEventArgs e) { if (!IsVisible) ClosePops(); }
+        const string BarcodeIcon = "M3,8 V5 A2,2 0 0 1 5,3 H8 M16,3 H19 A2,2 0 0 1 21,5 V8 M21,16 V19 A2,2 0 0 1 19,21 H16 M8,21 H5 A2,2 0 0 1 3,19 V16 M4.5,12 H19.5 M7.5,7 V9.5 M10.5,7 V9.5 M13.5,7 V9.5 M16.5,7 V9.5 M7.5,14.5 V17 M10.5,14.5 V17 M13.5,14.5 V17 M16.5,14.5 V17";
+        const string CompassIcon = "M12,1 L13.4,4.6 L10.6,4.6 Z M23,12 L19.4,13.4 L19.4,10.6 Z M1,12 L4.6,10.6 L4.6,13.4 Z M16.4,7.6 L13,13 L7.6,16.4 L11,11 Z";
+        static UIElement Icon(string data, double size)
+        {
+            var g = Geometry.Parse(data);
+            var p = new System.Windows.Shapes.Path { Data = g, Stroke = B("#FFE2E6EE"), StrokeThickness = 1.8, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
+            var cv = new Canvas { Width = 24, Height = 24 };
+            if (data == CompassIcon)   // ring drawn, tips and needle filled
+            {
+                cv.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("M12,5.2 A6.8,6.8 0 1 1 11.99,5.2"), Stroke = B("#FFE2E6EE"), StrokeThickness = 1.8 });
+                p.Fill = B("#FFE2E6EE"); p.StrokeThickness = 0.8;
+            }
+            cv.Children.Add(p);
+            return new Viewbox { Width = size, Height = size, Child = cv, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        }
+        void KeyLook()
+        {
+            if (keyChip == null) return;
+            keyText.Text = capturing ? "กดปุ่มที่ต้องการ…" : KeyThai(GetKey != null ? GetKey() : null);
+            keyText.Foreground = B(capturing ? "#FFFFC27A" : "#FFD6DBE4");
+            keyChip.Background = B(capturing ? "#FF2C2114" : "#FF232733");
+            keyChip.BorderBrush = B(capturing ? "#FFE8963A" : "#FF3A4150");
+        }
+        void BeginCapture()
+        {
+            capturing = true; KeyLook(); TakeKeys(); Focus();
+            if (StartCapture != null) StartCapture();
+            if (capTimer == null) { capTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) }; capTimer.Tick += delegate { if (capturing) KeyCaptured(null); }; }
+            capTimer.Stop(); capTimer.Start();
+        }
+        // a key or mouse button pressed while waiting (null = cancelled): saved by the app
+        public void KeyCaptured(string key)
+        {
+            if (!capturing) return;
+            capturing = false; if (capTimer != null) capTimer.Stop();
+            GiveKeys();
+            if (FinishCapture != null) FinishCapture(key);
+            KeyLook();
+        }
+        void Collapse() { ClosePops(); HideTip(); ClosePick(); if (saved != null) { slots = saved; saved = null; } ShowOrb(); }
+
+        // ---------- the game's ค้าเงินตรา window read off the screen: its market rate becomes the price for 3 hours ----------
+        static readonly HashSet<string> BaseCur = new HashSet<string> { "divine", "exalted", "chaos" };
+        public string ShowGameRate(ExchRead x)
+        {
+            var want = px.Match(x, true); var have = px.Match(x, false);
+            if (want == null) want = px.MatchByPrice(x, have);
+            if (want == null || have == null) return null;
+            PxItem target; double v; string other;
+            // "L : R" = L of what is wanted for R of what is given
+            if (BaseCur.Contains(have.Id) || !BaseCur.Contains(want.Id)) { target = want; v = x.R / x.L * have.V; other = have.Name; }
+            else { target = have; v = x.L / x.R * want.V; other = want.Name; }
+            if (target == null || v <= 0 || double.IsNaN(v)) return null;
+            px.Game[target.Id] = new PriceData.GameRate { V = v, At = DateTime.Now, Rate = x.Rate, Have = other };
+            px.SaveGame();
+            if (!slots.Any(sl => sl.Id == target.Id))
+            {
+                int empty = slots.FindIndex(sl => string.IsNullOrEmpty(sl.Id));
+                if (empty >= 0) slots[empty].Id = target.Id; else slots.Add(new PxSlot { Id = target.Id });
+                SaveSoon();
+            }
+            if (!open || page != 0) { page = 0; Expand(); } else Render();
+            return target.Name + " = " + PriceData.Fmt(v * px.Ex) + " Ex (" + x.Rate + " " + other + ")";
+        }
+
+        // ---------- a set read off the game ("ชุดรูปอักขระ", middle mouse on that page) ----------
+        public void ShowRunes(List<RuneReward> rr)
+        {
+            var set = new List<PxSlot>();
+            foreach (var r in rr)
+            {
+                bool lvKnown = r.En.EndsWith(")", StringComparison.Ordinal) && r.En.Contains(" (Level "), gem = r.En.StartsWith("Uncut ", StringComparison.Ordinal) && !lvKnown;
+                string name = gem ? r.En + " (Level 1)" : r.En;   // the page shows no level: Level 1 until the owner picks (owner 17 Dec); "(เลเวล 19)" rows come with it
+                var it = px.Items.Values.FirstOrDefault(x => x.Name == name);
+                var known = it ?? px.Extra.Values.FirstOrDefault(x => x.Name == name);   // not on poe.ninja: picture only
+                set.Add(new PxSlot { Id = known != null ? known.Id : "", Q = Math.Max(1, r.Q),
+                    Note = r.New ? "ชุดรูปนี้ยังไม่เคยเจอ (ไม่อยู่ในสมุดจำ) · อ่านจากตัวหนังสือ อาจผิด: " + r.Th + " · เก็บรูปไว้ในโฟลเดอร์ runes-new แล้ว ส่งให้ Claude เพิ่มได้"
+                        : gem ? "ในเกมไม่บอกเลเวล ตั้งเป็นเลเวล 1 ไว้ · คลิกเพื่อเลือกเลเวลเอง" : it == null ? "poe.ninja ไม่มีราคา (ไม่ค่อยมีคนซื้อขาย): " + r.Th
+                        : r.Alt != null ? "อ่านชื่อไม่ชัด อาจเป็น " + r.Alt + " · คลิกเพื่อเลือกเอง" : null,
+                    Unsure = r.Alt != null || known == null || r.New });
+            }
+            if (saved == null) saved = slots;
+            slots = set; setTitle = "ชุดรูปอักขระ"; page = 0;
+            ClosePick(); Expand();
+        }
+        void RestoreSet() { if (saved == null) return; slots = saved; saved = null; ClosePick(); Expand(); }
+
+        public void Maybe() { if (!px.Busy && ((DateTime.Now - px.At).TotalMinutes > 30 || (px.Items.Count > 0 && px.Items.Values.All(i => string.IsNullOrEmpty(i.Dt))) || (px.PricesLeague != null && px.PricesLeague != px.League))) Refresh(); }
+        void Refresh() { px.Refresh(Dispatcher, () => { if (open) Render(); LeagueLook(); }); Status(); }
+
+        void Status()
+        {
+            if (status == null) return;
+            string t;
+            if (px.Items.Count == 0) t = px.Busy ? "กำลังโหลดราคา…" : "ยังไม่มีราคา (เน็ตหลุด?) · กด ↻ ลองใหม่";
+            else
+            {
+                var c = CultureInfo.InvariantCulture;
+                t = "ณ " + (px.At.Date == DateTime.Today ? px.At.ToString("HH:mm", c) : px.At.ToString("d/M HH:mm", c)) + " · 1 Divine = " + PriceData.Fmt(px.Ex) + " Ex"
+                    + (px.Busy ? " · กำลังอัปเดต…" : px.Err ? " · บางหมวดโหลดไม่ได้" : "");
+            }
+            status.Text = t;
+        }
+
+        // the name as the Thai game shows it (Thai where poe2db has one), the English under it in small grey small caps
+        TextBlock ItemName(PxItem it, double size)
+        {
+            string col = (it.Cat ?? "").Contains("Gem") ? "#1BA29B" : "#AA9E82", th = px.Th(it);
+            if (th != null) return T(th, size, col);
+            var t = T(it.Name, size, col);
+            t.FontFamily = new FontFamily("Palatino Linotype"); System.Windows.Documents.Typography.SetCapitals(t, FontCapitals.SmallCaps); return t;
+        }
+        FrameworkElement ItemNames(PxItem it, double size)
+        {
+            var main = ItemName(it, size); main.TextTrimming = TextTrimming.CharacterEllipsis;
+            if (px.Th(it) == null) return main;
+            var sp = new StackPanel(); sp.Children.Add(main);
+            var en = T(it.Name, size * 0.72, "#7F7A72"); en.FontFamily = new FontFamily("Palatino Linotype"); System.Windows.Documents.Typography.SetCapitals(en, FontCapitals.SmallCaps);
+            en.TextTrimming = TextTrimming.CharacterEllipsis; en.Margin = new Thickness(0, -1, 0, 0); sp.Children.Add(en);
+            return sp;
+        }
+        static Grid Dash(string s, double fs)
+        {
+            var g = new Grid { Width = 40, Height = 40 };
+            g.Children.Add(new Rectangle { RadiusX = 7, RadiusY = 7, Stroke = B("#FF5A5F6A"), StrokeThickness = 1.2, StrokeDashArray = new DoubleCollection(new double[] { 3, 2 }) });
+            var t = T(s, fs, "#8A8F9A"); t.HorizontalAlignment = HorizontalAlignment.Center; g.Children.Add(t);
+            return g;
+        }
+
+        void Render()
+        {
+            if (page == 1) { FillSell(); Status(); return; }
+            if (page == 2) { FillRank(); Status(); return; }
+            if (strip == null) return;
+            strip.Children.Clear(); els.Clear();
+            for (int i = 0; i < slots.Count; i++)
+            {
+                var s = slots[i]; PxItem it = null; if (!string.IsNullOrEmpty(s.Id)) px.Items.TryGetValue(s.Id, out it);
+                PxItem shown = it ?? px.Any(s.Id);   // no price, but known: still its picture
+                var col = new StackPanel { MinWidth = 58, Margin = new Thickness(0, 0, 4, 0), Background = B("#01000000"), Cursor = Cursors.Hand };
+                var g = new Grid { Width = 40, Height = 40, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+                if (shown != null) { g.Children.Add(px.Img(shown, 40, Dispatcher)); var tm = PriceData.TierMark(shown, 40); if (tm != null) g.Children.Add(tm); } else g.Children.Add(Dash("?", 18));
+                // number badge top-right (shown for 1 only on hover) · click = type a number
+                var bd = new Border { Height = 17, MinWidth = 17, CornerRadius = new CornerRadius(8.5), Padding = new Thickness(4, 0, 4, 0), Background = B("#F02A2E38"), BorderBrush = B("#FF6A707C"),
+                    BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -8, -12, 0), Cursor = Cursors.IBeam };
+                var bt = T("1", 10.5, "#FFFFFF", FontWeights.Bold); bt.HorizontalAlignment = HorizontalAlignment.Center; bd.Child = bt;
+                g.Children.Add(bd);
+                // ✕ top-left, shown on hover = take this one out
+                var xb = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = B("#FFB33A3A"), BorderBrush = B("#FF101114"), BorderThickness = new Thickness(1.2),
+                    HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-9, -7, 0, 0), Cursor = Cursors.Hand, Visibility = Visibility.Collapsed, ToolTip = "เอาออก" };
+                xb.Child = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L6,6 M6,0 L0,6"), Stroke = Brushes.White, StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                g.Children.Add(xb);
+                if (s.Unsure)   // read off the game but not sure: an orange "?" (bottom-left)
+                {
+                    var um = new Border { Width = 15, Height = 15, CornerRadius = new CornerRadius(7.5), Background = B("#FFF08A3C"), BorderBrush = B("#FF101114"), BorderThickness = new Thickness(1.2),
+                        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(-8, 0, 0, -6), IsHitTestVisible = false };
+                    var ut = T("?", 10.5, "#1E1702", FontWeights.Bold); ut.HorizontalAlignment = HorizontalAlignment.Center; ut.Margin = new Thickness(0, -1, 0, 0); um.Child = ut; g.Children.Add(um);
+                }
+                col.Children.Add(g);
+                // the dearest one: a gold pill with a star, like the key mods of the item column (glow, sweep of light, breathing)
+                var ph = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) };
+                var pill = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(5, 1, 6, 2), BorderThickness = new Thickness(1) };
+                var pr = new StackPanel { Orientation = Orientation.Horizontal };
+                var star = new System.Windows.Shapes.Path { Data = Geometry.Parse("M12 2l2.9 6.9 7.1.6-5.4 4.7 1.7 7-6.3-3.9-6.3 3.9 1.7-7L2 9.5l7.1-.6z"), Fill = B("#FFEFCF6A"), Stretch = Stretch.Uniform,
+                    Width = 11, Height = 11, Margin = new Thickness(0, 1, 4, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+                pr.Children.Add(star);
+                var pt = T("", 12.5, "#B9AD9C"); pr.Children.Add(pt); pill.Child = pr; ph.Children.Add(pill);
+                var shine = new Canvas { ClipToBounds = true, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+                var shT = new TranslateTransform(-30, 0);
+                shine.Children.Add(new Rectangle { Width = 26, Height = 30, RenderTransform = shT,
+                    Fill = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Color.FromArgb(0, 255, 246, 214), 0), new GradientStop(Color.FromArgb(0x88, 255, 246, 214), 0.5), new GradientStop(Color.FromArgb(0, 255, 246, 214), 1) }, new Point(0, 0), new Point(1, 0.3)) });
+                ph.Children.Add(shine); col.Children.Add(ph);
+                var sub = T("", 10.5, "#8A8F99"); sub.HorizontalAlignment = HorizontalAlignment.Center; sub.Margin = new Thickness(0, 1, 0, 0); sub.Visibility = Visibility.Collapsed; col.Children.Add(sub);
+                var tip = new ToolTip { Background = B("#FF141518"), BorderBrush = B("#FF5A4A32"), Foreground = B("#FFF3E9DC"), Padding = new Thickness(8, 6, 8, 6) };
+                col.ToolTip = tip; ToolTipService.SetInitialShowDelay(col, 250);
+                var e = new El { Sub = sub, I = i, It = it, Badge = bd, Bt = bt, Price = pt, Pill = pill, Star = star, Shine = shine, ShineT = shT, X = xb, Col = col, Tip = tip };
+                xb.MouseLeftButtonDown += (o, ev) => ev.Handled = true;
+                xb.MouseLeftButtonUp += (o, ev) => { ev.Handled = true; Remove(e.I); };
+                bd.MouseLeftButtonDown += (o, ev) => ev.Handled = true;
+                bd.MouseLeftButtonUp += (o, ev) => { ev.Handled = true; if (!e.Editing && e.It != null) EditQty(e); };
+                col.MouseLeftButtonUp += (o, ev) => OpenPick(e.I);
+                col.MouseRightButtonUp += (o, ev) => { ev.Handled = true; Remove(e.I); };
+                col.MouseEnter += delegate { e.X.Visibility = Visibility.Visible; if (e.It != null && !e.Editing) e.Badge.Visibility = Visibility.Visible; };
+                col.MouseLeave += delegate { e.X.Visibility = Visibility.Collapsed; if (!e.Editing && (e.I >= slots.Count || slots[e.I].Q <= 1))   /* the column may already be gone (17 Dec log: index out of range) */ e.Badge.Visibility = Visibility.Collapsed; };
+                col.PreviewMouseWheel += (o, ev) =>
+                {
+                    if (e.It == null || e.Editing) return;
+                    int step = (Native.GetAsyncKeyState(0x10) & 0x8000) != 0 ? 10 : 1;
+                    slots[e.I].Q = Math.Max(1, Math.Min(99999, slots[e.I].Q + (ev.Delta > 0 ? step : -step)));
+                    ev.Handled = true; Values(); SaveSoon();
+                };
+                strip.Children.Add(col); els.Add(e);
+            }
+            // + (dashed) = one more slot, picker opens at once · "ล้าง" = back to 2 empty slots
+            var add = Dash("+", 20); add.Margin = new Thickness(4, 8, 8, 0); add.VerticalAlignment = VerticalAlignment.Top; add.Cursor = Cursors.Hand; add.Background = B("#01000000"); add.ToolTip = "เพิ่มของอีกชิ้น";
+            add.MouseLeftButtonUp += delegate { slots.Add(new PxSlot()); Render(); OpenPick(slots.Count - 1); };
+            // + and ล้าง stay together at the end of the row (never ล้าง alone on a row of its own)
+            var tail = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            tail.Children.Add(add);
+            var clr = T("ล้าง", 12.5, "#8A8F9A"); clr.VerticalAlignment = VerticalAlignment.Top; clr.Margin = new Thickness(6, 19, 4, 0); clr.Cursor = Cursors.Hand; clr.Background = B("#01000000"); clr.ToolTip = "ล้างทั้งหมด เหลือ 2 ช่องว่าง";
+            clr.MouseLeftButtonUp += delegate { EmptySlots(); ClosePick(); SaveSoon(); Render(); };
+            tail.Children.Add(clr); strip.Children.Add(tail);
+            Values(); Status();
+        }
+
+        void Highlight(El e, bool on)
+        {
+            if (on == (e.Star.Visibility == Visibility.Visible)) return;
+            e.Star.Visibility = e.Shine.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            e.Pill.Background = on ? B("#FF1E1702") : Brushes.Transparent;
+            e.Pill.BorderBrush = on ? B("#FFEFCF6A") : Brushes.Transparent;
+            e.Pill.Effect = on ? new System.Windows.Media.Effects.DropShadowEffect { Color = Look.C("#FFF3C4"), ShadowDepth = 0, BlurRadius = 12, Opacity = 1 } : null;
+            if (on)
+            {
+                var sweep = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever, Duration = TimeSpan.FromSeconds(2.5) };
+                sweep.KeyFrames.Add(new LinearDoubleKeyFrame(-30, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                sweep.KeyFrames.Add(new EasingDoubleKeyFrame(90, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.5)), new SineEase { EasingMode = EasingMode.EaseInOut }));
+                sweep.KeyFrames.Add(new DiscreteDoubleKeyFrame(90, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.5))));
+                e.ShineT.BeginAnimation(TranslateTransform.XProperty, sweep);
+                e.Pill.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0.78, TimeSpan.FromSeconds(0.9)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() });
+            }
+            else { e.ShineT.BeginAnimation(TranslateTransform.XProperty, null); e.Pill.BeginAnimation(UIElement.OpacityProperty, null); e.Pill.Opacity = 1; }
+        }
+
+        void Remove(int i) { slots.RemoveAt(i); if (slots.Count == 0) EmptySlots(); ClosePick(); SaveSoon(); Render(); }
+
+        void Values()
+        {
+            double mx = 0; var val = new double[els.Count];
+            for (int k = 0; k < els.Count; k++) { var e = els[k]; if (e.It != null) val[k] = px.Val(e.It) * slots[e.I].Q; if (val[k] > mx) mx = val[k]; }
+            int n = els.Count(e => e.It != null);
+            for (int k = 0; k < els.Count; k++)
+            {
+                var e = els[k]; int qn = slots[e.I].Q; e.Bt.Text = qn.ToString(CultureInfo.InvariantCulture);
+                if (!e.Editing) e.Badge.Visibility = e.It != null && (qn > 1 || e.Col.IsMouseOver) ? Visibility.Visible : Visibility.Collapsed;
+                if (e.It != null)
+                {
+                    bool top = n >= 2 && mx > 0 && val[k] >= mx;
+                    e.Price.Text = PriceData.Div(val[k]); e.Price.Foreground = B(top ? "#EFCF6A" : "#B9AD9C"); e.Price.FontWeight = top ? FontWeights.Bold : FontWeights.Normal;
+                    Highlight(e, top);
+                    var tp = new StackPanel(); tp.Children.Add(ItemNames(e.It, 16));
+                    double one = px.Val(e.It); var gr = px.GameOf(e.It);
+                    // second line under the price: the game's own rate (read off ค้าเงินตรา) or poe.ninja's 7-day move
+                    if (gr != null) { e.Sub.Text = "ในเกม " + gr.At.ToString("HH:mm"); e.Sub.Foreground = B("#FFD9C38A"); e.Sub.Visibility = Visibility.Visible; }
+                    else if (!double.IsNaN(e.It.Chg) && Math.Abs(e.It.Chg) >= 5)
+                    {
+                        e.Sub.Text = (e.It.Chg > 0 ? "↑" : "↓") + PriceData.Fmt(Math.Abs(e.It.Chg)) + "%"; e.Sub.Foreground = B(e.It.Chg > 0 ? "#FF7BD88F" : "#FFE8787A"); e.Sub.Visibility = Visibility.Visible;
+                    }
+                    else e.Sub.Visibility = Visibility.Collapsed;
+                    var l2 = "ชิ้นละ " + PriceData.Div(one) + " Divine"; if (qn > 1) l2 += " · " + qn + " ชิ้น = " + PriceData.Div(val[k]) + " Divine";
+                    l2 += " (≈ " + PriceData.Fmt(val[k] * px.Ex) + " Ex)";
+                    tp.Children.Add(T(l2, 12.5, "#F3E9DC"));
+                    if (gr != null) tp.Children.Add(T("ราคาจากหน้าค้าเงินตราในเกม " + gr.At.ToString("HH:mm") + " (อัตรา " + gr.Rate + " กับ " + gr.Have + ") · poe.ninja ว่า " + PriceData.Div(e.It.V) + " Divine · ใช้ราคาในเกม " + PriceData.GameHours + " ชม.", 12, "#D9C38A"));
+                    if (!double.IsNaN(e.It.Chg)) tp.Children.Add(T("poe.ninja 7 วัน: " + (e.It.Chg >= 0 ? "ขึ้น " : "ลง ") + PriceData.Fmt(Math.Abs(e.It.Chg)) + "%", 12, e.It.Chg >= 0 ? "#7BD88F" : "#E8787A"));
+                    if (slots[e.I].Note != null) tp.Children.Add(T(slots[e.I].Note, 12, "#EFCF6A"));
+                    tp.Children.Add(T("ลูกกลิ้ง = เพิ่ม/ลด · คลิกเลขมุมรูป = พิมพ์ · คลิก = เปลี่ยน · ✕ หรือคลิกขวา = เอาออก", 11, "#8A8F9A"));
+                    e.Tip.Content = tp;
+                }
+                else
+                {
+                    e.Sub.Visibility = Visibility.Collapsed;
+                    e.Price.Text = !string.IsNullOrEmpty(slots[e.I].Id) && px.Items.Count == 0 ? "…" : px.Any(slots[e.I].Id) != null ? "ไม่มีราคา" : "เลือก"; e.Price.Foreground = B("#6F6A66"); e.Price.FontWeight = FontWeights.Normal;
+                    Highlight(e, false); e.Tip.Content = slots[e.I].Note ?? "คลิกเพื่อเลือกของ";
+                }
+            }
+        }
+
+        // ---------- page 2: Best Selling Rate — one item, the 3 currencies it fetches the most in (as Divine), best first ----------
+        static readonly Dictionary<string, string> CurName = new Dictionary<string, string> { { "divine", "Divine Orb" }, { "exalted", "Exalted Orb" }, { "chaos", "Chaos Orb" } };
+        // owner's drawing 19 Dec: a narrow left column — the item box ("?" until one is picked, click = pick) with "เลือก" under it,
+        // then ซื้อ above ขาย — and the table on the right (always 5 numbered rows, empty when there is no data)
+        void FillSell()
+        {
+            if (sellBox == null) return;
+            sellBox.Children.Clear();
+            PxItem it = null; if (!string.IsNullOrEmpty(sellId)) px.Items.TryGetValue(sellId, out it);
+            bool buy = sellCheap;
+            List<PxPair> ps = null; string note = null;
+            if (it == null) note = "คลิก ? เพื่อเลือกของ";
+            else
+            {
+                ps = px.PairsNow(it);
+                if (ps == null)
+                {
+                    note = "กำลังดึงอัตราแลก…";
+                    string want = it.Id;
+                    px.Pairs(it, Dispatcher, r => { if (page == 1 && sellId == want && sellBox != null) { if (r == null) FillSellError(); else FillSell(); } });
+                }
+            }
+            var real = ps == null ? new List<PxPair>() : ps.Where(x => !double.IsNaN(x.Div) && x.Div > 0).ToList();
+            var ok = (buy ? real.OrderBy(x => x.Div) : real.OrderByDescending(x => x.Div)).Take(3).ToList();   // 3 rows (owner 19 Dec, was 5)
+            // left column: as tall as the table, the two buttons share what is left under the item box (owner 19 Dec)
+            var side = new Grid { Width = 48, Margin = new Thickness(0, 0, 12, 0) };
+            foreach (var h in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), new GridLength(1, GridUnitType.Star) }) side.RowDefinitions.Add(new RowDefinition { Height = h });
+            var box = new Grid { Width = 46, Height = 46, Cursor = Cursors.Hand, Background = B("#01000000"), HorizontalAlignment = HorizontalAlignment.Center };
+            if (it != null)
+            {
+                box.Children.Add(new Rectangle { RadiusX = 7, RadiusY = 7, Fill = B("#F0161A22"), Stroke = B("#FF3A3F4A"), StrokeThickness = 1 });
+                var im = px.Img(it, 40, Dispatcher); im.HorizontalAlignment = HorizontalAlignment.Center; im.VerticalAlignment = VerticalAlignment.Center; box.Children.Add(im);
+                var tm = PriceData.TierMark(it, 46); if (tm != null) box.Children.Add(tm);
+                var tip = new StackPanel(); tip.Children.Add(ItemNames(it, 14)); tip.Children.Add(T("ราคากลาง " + PriceData.Div(px.Val(it)) + " Div · คลิกเพื่อเปลี่ยน", 11.5, "#8A8F99"));
+                box.ToolTip = tip;
+            }
+            else { var d = Dash("?", 20); d.Width = 46; d.Height = 46; box.Children.Add(d); box.ToolTip = "คลิกเพื่อเลือกของ"; }
+            box.MouseLeftButtonUp += (o, ev) => { ev.Handled = true; OpenPick(-1); };
+            side.Children.Add(box);
+            var lb = T("เลือก", 10.5, "#8A8F99"); lb.HorizontalAlignment = HorizontalAlignment.Center; lb.Margin = new Thickness(0, 1, 0, 3); Grid.SetRow(lb, 1); side.Children.Add(lb);
+            foreach (var opt in new[] { true, false }) { var sb = SellModeButton(opt); Grid.SetRow(sb, opt ? 2 : 3); side.Children.Add(sb); }
+            // the table
+            var tb = new Grid();
+            foreach (var w in new[] { new GridLength(20), new GridLength(1, GridUnitType.Star), new GridLength(1, GridUnitType.Auto), new GridLength(1, GridUnitType.Auto) }) tb.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+            Action<UIElement, int, int> put = (e, r, c) => { Grid.SetRow(e, r); Grid.SetColumn(e, c); tb.Children.Add(e); };
+            tb.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            string[] hd = buy ? new[] { "", "ซื้อด้วย", "จ่าย", "เทียบ" } : new[] { "", "ขายเป็น", "ได้", "เทียบ" };
+            for (int c = 0; c < 4; c++) { var h = T(hd[c], 10.5, "#6E737D"); h.Margin = new Thickness(c >= 2 ? 14 : 0, 0, 0, 3); if (c >= 2) h.HorizontalAlignment = HorizontalAlignment.Right; put(h, 0, c); }
+            for (int k = 0; k < 3; k++)
+            {
+                int r = k + 1; PxPair x = k < ok.Count ? ok[k] : null; bool best = k == 0 && x != null;
+                tb.RowDefinitions.Add(new RowDefinition { Height = new GridLength(32) });
+                var line = new Border { BorderBrush = B("#FF23272F"), BorderThickness = new Thickness(0, 1, 0, 0) }; Grid.SetColumnSpan(line, 4); put(line, r, 0);
+                string fg = best ? "#EFCF6A" : "#E8E2D8"; var fw = best ? FontWeights.Bold : FontWeights.Normal;
+                var rk = T(r.ToString(), 11.5, best ? "#EFCF6A" : x != null ? "#6E737D" : "#3E434C", fw); rk.VerticalAlignment = VerticalAlignment.Center; rk.Margin = new Thickness(2, 0, 0, 0); put(rk, r, 0);
+                if (x == null) continue;
+                var cell = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                var cur = px.Any(x.Cur);
+                if (cur != null) { var im = px.Img(cur, 22, Dispatcher); im.Margin = new Thickness(0, 0, 6, 0); im.VerticalAlignment = VerticalAlignment.Center; cell.Children.Add(im); }
+                string cn; CurName.TryGetValue(x.Cur, out cn);
+                var nm = T((cn ?? x.Cur).Replace(" Orb", ""), 12.5, fg, fw); nm.VerticalAlignment = VerticalAlignment.Center; cell.Children.Add(nm);
+                if (x.Vol < 1) { var few = T("  แลกกันน้อย", 10, "#E8A060"); few.VerticalAlignment = VerticalAlignment.Center; cell.Children.Add(few); }
+                cell.ToolTip = (buy ? "ซื้อ 1 ชิ้น จ่าย " : "ขาย 1 ชิ้น ได้ ") + PriceData.Div(x.Rate) + " " + (cn ?? x.Cur) + (x.Vol >= 1 ? " · แลกกัน ≈ " + PriceData.Fmt(x.Vol) + " Div" : " · แลกกันน้อยมาก เชื่อได้น้อย");
+                put(cell, r, 1);
+                var got = T(PriceData.Div(x.Rate), 12.5, fg, fw); got.HorizontalAlignment = HorizontalAlignment.Right; got.VerticalAlignment = VerticalAlignment.Center; got.Margin = new Thickness(14, 0, 0, 0); put(got, r, 2);
+                var dv = T(PriceData.Div(x.Div) + " Div", 12.5, fg, fw); dv.HorizontalAlignment = HorizontalAlignment.Right; dv.VerticalAlignment = VerticalAlignment.Center; dv.Margin = new Thickness(14, 0, 0, 0); put(dv, r, 3);
+            }
+            var body = new DockPanel(); DockPanel.SetDock(side, Dock.Left); body.Children.Add(side); body.Children.Add(tb);
+            sellBox.Children.Add(body);
+            if (note == null) note = real.Count == 0 ? "poe.ninja ยังไม่มีคนแลกของชิ้นนี้กับ Divine / Exalted / Chaos ในลีก " + px.League : "จาก poe.ninja · ลีก " + px.League;
+            var nt = T(note, 10, it != null && ps != null && real.Count == 0 ? "#E8A060" : "#5E636D"); nt.TextWrapping = TextWrapping.Wrap; nt.Margin = new Thickness(0, 6, 0, 0);
+            sellBox.Children.Add(nt);
+        }
+        // ซื้อ / ขาย — design 3 (owner 19 Dec): no frame, the chosen one has a gold bar on its left and bright gold text
+        FrameworkElement SellModeButton(bool opt)
+        {
+            bool on = sellCheap == opt;
+            var t = T(opt ? "ซื้อ" : "ขาย", 13, on ? "#EFCF6A" : "#6E737D", on ? FontWeights.Bold : FontWeights.Normal); t.VerticalAlignment = VerticalAlignment.Center;
+            var bt = new Border { MinHeight = 22, Margin = new Thickness(0, 1, 0, 1), Background = B("#01000000"), BorderBrush = B(on ? "#FFEFCF6A" : "#00000000"), BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(10, 0, 0, 0), Cursor = Cursors.Hand,
+                Child = t, ToolTip = opt ? "ซื้อ: เงินตราไหนจ่ายถูกที่สุด" : "ขาย: เงินตราไหนได้มากที่สุด" };
+            if (!on) { bt.MouseEnter += delegate { t.Foreground = B("#B9B3A8"); }; bt.MouseLeave += delegate { t.Foreground = B("#6E737D"); }; }
+            bt.MouseLeftButtonUp += (o, ev) => { ev.Handled = true; if (sellCheap != opt) { sellCheap = opt; SaveSoon(); FillSell(); } };
+            return bt;
+        }
+        void FillSellError()
+        {
+            if (sellBox == null) return;
+            if (sellBox.Children.Count > 0) sellBox.Children.RemoveAt(sellBox.Children.Count - 1);
+            sellBox.Children.Add(T("ดึงอัตราแลกจาก poe.ninja ไม่ได้ (เน็ตหลุด?) · กด ↻ ลองใหม่", 10.5, "#E8A060"));
+        }
+        // ---------- page 3: Currency rankings — every item of the Currency group by value, 4 columns, all shown (owner 18 Dec: all, no scrolling) ----------
+        void FillRank()
+        {
+            if (rankBox == null) return;
+            rankBox.Children.Clear();
+            var top = px.Items.Values.Where(it => it.Cat == "Currency").OrderByDescending(it => px.Val(it)).ToList();
+            if (top.Count == 0) { rankBox.Children.Add(T(px.Busy ? "กำลังโหลดราคา…" : "ยังไม่มีราคา · กด ↻ ลองใหม่", 12.5, "#8A8F99")); return; }
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Rows = (top.Count + 3) / 4 };
+            for (int k = 0; k < top.Count; k++)
+            {
+                var it = top[k];
+                // Divine and Exalted, the two money units, stand out in their own colours (owner 18 Dec)
+                string hl = it.Id == "divine" ? "#5BB8F0" : it.Id == "exalted" ? "#7BD88F" : null;
+                var cell = new Border { Width = 176, Background = B(hl == "#5BB8F0" ? "#F0132A3C" : hl != null ? "#F0142E1E" : "#F0161A22"), CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 5, 8, 5), Margin = new Thickness(0, 0, 4, 4), ToolTip = ItemNames(it, 14),
+                    BorderBrush = hl != null ? B(hl) : null, BorderThickness = new Thickness(hl != null ? 1.5 : 0) };
+                var dp = new DockPanel();
+                var rk = T((k + 1).ToString(), 11, k < 3 ? "#EFCF6A" : "#6E737D", FontWeights.Bold); rk.Width = 16; rk.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(rk, Dock.Left); dp.Children.Add(rk);
+                var g = new Grid { Width = 30, Height = 30, Margin = new Thickness(0, 0, 6, 0) }; g.Children.Add(px.Img(it, 30, Dispatcher)); var tm = PriceData.TierMark(it, 30); if (tm != null) g.Children.Add(tm);
+                DockPanel.SetDock(g, Dock.Left); dp.Children.Add(g);
+                var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                var nm = T(px.Th(it) ?? it.Name, 11.5, hl ?? "#D6DBE4"); nm.TextTrimming = TextTrimming.CharacterEllipsis; sp.Children.Add(nm);
+                sp.Children.Add(T(PriceData.Div(px.Val(it)) + " Div", 12.5, hl ?? (k < 3 ? "#EFCF6A" : "#F3E9DC"), FontWeights.SemiBold));
+                dp.Children.Add(sp); cell.Child = dp; grid.Children.Add(cell);
+            }
+            rankBox.Children.Add(grid);
+            var cnt = T("เงินตราทั้งหมด " + top.Count + " ชนิด", 10.5, "#6E737D"); cnt.Margin = new Thickness(0, 4, 0, 0); rankBox.Children.Add(cnt);
+        }
+
+        void EditQty(El e)
+        {
+            var tb = new TextBox { Text = slots[e.I].Q.ToString(CultureInfo.InvariantCulture), MinWidth = 40, FontSize = 11, Padding = new Thickness(1, 0, 1, 0), BorderThickness = new Thickness(0),
+                Background = B("#FF262C38"), Foreground = Brushes.White, CaretBrush = Brushes.White, HorizontalContentAlignment = HorizontalAlignment.Center };
+            e.Editing = true; e.Badge.Child = tb; e.Badge.Visibility = Visibility.Visible;
+            TakeKeys();
+            tb.Loaded += delegate { tb.Focus(); tb.SelectAll(); };
+            tb.PreviewTextInput += (o, ev) => { if (!ev.Text.All(char.IsDigit)) ev.Handled = true; };
+            tb.KeyDown += (o, ev) => { if (ev.Key == Key.Return) EndQty(e, tb, true); else if (ev.Key == Key.Escape) EndQty(e, tb, false); };
+            tb.LostKeyboardFocus += delegate { EndQty(e, tb, true); };
+            tb.MouseLeftButtonUp += (o, ev) => ev.Handled = true;
+        }
+        void EndQty(El e, TextBox tb, bool ok)
+        {
+            if (!e.Editing) return; e.Editing = false;
+            int n; if (ok && int.TryParse(tb.Text, out n) && n >= 1) { slots[e.I].Q = Math.Min(99999, n); SaveSoon(); }
+            e.Badge.Child = e.Bt;
+            GiveKeys(); Values();
+        }
+
+        void OpenPick(int i)
+        {
+            pickSlot = i; pick.Visibility = Visibility.Visible;
+            if (i < 0) { q.Text = ""; Fill(); TakeKeys(); q.Focus(); return; }   // Best Selling Rate: any item
+            // an Uncut gem: list its levels; a name with no price: search by it
+            PxItem cur = null; if (i < slots.Count && !string.IsNullOrEmpty(slots[i].Id)) px.Items.TryGetValue(slots[i].Id, out cur);
+            q.Text = cur != null && cur.Name.StartsWith("Uncut ", StringComparison.Ordinal) ? System.Text.RegularExpressions.Regex.Replace(cur.Name, @"\s*\(Level \d+\)$", "")
+                : cur == null && i < slots.Count && slots[i].Note != null && slots[i].Note.StartsWith("ไม่มีราคา", StringComparison.Ordinal) ? slots[i].Note.Substring(slots[i].Note.IndexOf(':') + 1).Trim()
+                : i < slots.Count && slots[i].Unsure && cur != null ? CommonStart(px.Th(cur) ?? cur.Name, slots[i].Note) : "";
+            q.CaretIndex = q.Text.Length; Fill();
+            TakeKeys(); q.Focus();
+        }
+        // "อักขระเหล็กชั้นสูง" + "อ่านชื่อไม่ชัด อาจเป็น อักขระชาร์จชั้นสูง ·" -> "อักขระ": the search shows both
+        static string CommonStart(string a, string note)
+        {
+            int k = note.IndexOf("อาจเป็น ", StringComparison.Ordinal); if (k < 0) return "";
+            string b = note.Substring(k + 8); int n = 0;
+            while (n < a.Length && n < b.Length && a[n] == b[n]) n++;
+            return a.Substring(0, n).Trim();
+        }
+        void ClosePick()
+        {
+            if (pick == null || pick.Visibility != Visibility.Visible) return;
+            pick.Visibility = Visibility.Collapsed; GiveKeys();
+        }
+        void Choose(string id)
+        {
+            if (page == 1) { sellId = id; ClosePick(); SaveSoon(); FillSell(); return; }
+            if (slots.Where((sl, k) => k != pickSlot).Any(sl => sl.Id == id)) { ClosePick(); return; }   // already there
+            if (pickSlot >= 0 && pickSlot < slots.Count) { slots[pickSlot].Id = id; slots[pickSlot].Note = null; slots[pickSlot].Unsure = false; }
+            ClosePick(); SaveSoon(); Render();
+        }
+        void Fill()
+        {
+            list.Children.Clear();
+            var words = q.Text.Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            // Thai or English: every word must be in one of the two names
+            // already in the strip (another slot) = not offered again (owner 18 Dec: no duplicates)
+            var taken = new HashSet<string>(page != 0 ? new string[0] : slots.Where((sl, k) => k != pickSlot && !string.IsNullOrEmpty(sl.Id)).Select(sl => sl.Id));
+            // the owner's stars come first, each group in the usual order (most valuable first)
+            var all = px.Items.Values.Where(it => !taken.Contains(it.Id)).Where(it => { var th = px.Th(it) ?? ""; return words.All(w => it.Name.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0 || th.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0); })
+                .OrderByDescending(it => favs.Contains(it.Id)).ThenByDescending(it => it.V).Take(50).ToList();
+            // picking an Uncut gem's level: level order reads easier than price order
+            if (all.Count > 0 && all.All(it => it.Name.StartsWith("Uncut ", StringComparison.Ordinal)))
+                all = all.OrderBy(it => it.Name.Substring(0, it.Name.IndexOf('(') < 0 ? it.Name.Length : it.Name.IndexOf('('))).ThenBy(it => { var m = System.Text.RegularExpressions.Regex.Match(it.Name, @"Level (\d+)"); return m.Success ? int.Parse(m.Groups[1].Value) : 0; }).ToList();
+            if (all.Count == 0)
+            {
+                var nt = T(px.Items.Count > 0 ? "ไม่เจอของชื่อนี้ (พิมพ์ชื่อไทยหรืออังกฤษ เช่น อักขระ, หินสกิล, exalted)" : "ยังไม่มีราคา รอโหลดสักครู่", 12.5, "#9A8F86"); nt.Margin = new Thickness(4, 6, 0, 6);
+                list.Children.Add(nt); return;
+            }
+            foreach (var it in all)
+            {
+                var r = new Border { Background = B("#F0161A22"), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 0, 3), Cursor = Cursors.Hand, Tag = it.Id };
+                r.MouseEnter += delegate { r.Background = B("#F0262C38"); }; r.MouseLeave += delegate { r.Background = B("#F0161A22"); };
+                var dp = new DockPanel();
+                var im = px.Img(it, 26, Dispatcher); var ig = new Grid { Width = 26, Height = 26, Margin = new Thickness(0, 0, 8, 0) }; ig.Children.Add(im);
+                var tm = PriceData.TierMark(it, 26); if (tm != null) ig.Children.Add(tm);
+                DockPanel.SetDock(ig, Dock.Left); dp.Children.Add(ig);
+                var pv = T(PriceData.Div(px.Val(it)) + " Div", 12.5, "#F3E9DC"); pv.Margin = new Thickness(8, 0, 2, 0); DockPanel.SetDock(pv, Dock.Right); dp.Children.Add(pv);
+                // the star right after the name: gold = favourite; a faint outline on the hovered row = click to add
+                bool fav = favs.Contains(it.Id);
+                var star = new TextBlock { Text = fav ? "★" : "☆", FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 17, Foreground = B(fav ? "#FFF2C94C" : "#FFB9AD9C"),
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Cursor = Cursors.Hand, Opacity = fav ? 1 : 0, Background = B("#01000000"),
+                    ToolTip = fav ? "เอาออกจากรายการโปรด" : "เพิ่มเป็นรายการโปรด (ขึ้นบนสุด)" };
+                var sid = it.Id;
+                star.MouseLeftButtonDown += (o, ev) => ev.Handled = true;
+                star.MouseLeftButtonUp += (o, ev) => { ev.Handled = true; if (!favs.Remove(sid)) favs.Add(sid); SaveSoon(); Fill(); };
+                if (!fav) { r.MouseEnter += delegate { star.Opacity = 0.75; }; r.MouseLeave += delegate { star.Opacity = 0; }; }
+                var nm = new StackPanel { Orientation = Orientation.Horizontal }; var names = ItemNames(it, 14.5); names.VerticalAlignment = VerticalAlignment.Center;
+                nm.Children.Add(names); nm.Children.Add(star);
+                dp.Children.Add(nm);
+                r.Child = dp;
+                var id = it.Id; r.MouseLeftButtonUp += delegate { Choose(id); };
+                list.Children.Add(r);
+            }
+        }
+    }
+}

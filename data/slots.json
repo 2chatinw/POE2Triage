@@ -1,0 +1,356 @@
+{
+ "boots": {
+  "n": "รองเท้า",
+  "ne": "Boots",
+  "m": "Boots|รองเท้า",
+  "w": {
+   "ms": 3,
+   "life": 2,
+   "es": 1,
+   "defp": 1,
+   "res": 2,
+   "resall": 2,
+   "chaos": 2,
+   "attr": 1,
+   "attrall": 1,
+   "lifereg": 1
+  },
+  "req": [
+   "ms"
+  ],
+  "craft": {
+   "ms": 1
+  }
+ },
+ "gloves": {
+  "n": "ถุงมือ",
+  "ne": "Gloves",
+  "m": "Gloves|ถุงมือ",
+  "w": {
+   "as": 3,
+   "atkf": 2,
+   "crit": 1,
+   "critd": 2,
+   "life": 2,
+   "es": 1,
+   "defp": 1,
+   "res": 2,
+   "resall": 2,
+   "chaos": 2,
+   "acc": 1,
+   "leech": 1,
+   "attr": 1,
+   "lvlatk": 3,
+   "onhit": 1
+  },
+  "req": [],
+  "craft": {
+   "as": 1,
+   "lvlatk": 1
+  }
+ },
+ "helmet": {
+  "n": "หมวก",
+  "ne": "Helmet",
+  "m": "Helmets|หมวก",
+  "w": {
+   "life": 2,
+   "es": 2,
+   "defp": 1,
+   "res": 2,
+   "resall": 2,
+   "chaos": 2,
+   "attr": 1,
+   "mana": 1,
+   "rarity": 1,
+   "acc": 1,
+   "crit": 1,
+   "lvlmin": 3,
+   "lvlall": 3
+  },
+  "req": [],
+  "craft": {
+   "lvlmin": 1,
+   "lvlall": 1
+  }
+ },
+ "body": {
+  "n": "เกราะ (Body)",
+  "ne": "Body Armour",
+  "m": "Body Armours|เสื้อเกราะ",
+  "w": {
+   "life": 3,
+   "es": 2,
+   "defp": 2,
+   "res": 2,
+   "resall": 2,
+   "chaos": 2,
+   "spirit": 3,
+   "attr": 1,
+   "mana": 1,
+   "lifereg": 1,
+   "pctpool": 2,
+   "lvlall": 3
+  },
+  "req": [],
+  "craft": {
+   "life": 1,
+   "spirit": 1,
+   "lvlall": 1
+  }
+ },
+ "off": {
+  "n": "มือรอง (Shield / Focus)",
+  "ne": "Off-hand (Shield / Focus)",
+  "m": "Shields|Bucklers|Foci|Targes|โล่|บัคเลอร์|โฟกัส",
+  "w": {
+   "life": 2,
+   "es": 2,
+   "defp": 1,
+   "deff": 1,
+   "res": 2,
+   "resall": 2,
+   "chaos": 2,
+   "block": 2,
+   "lvlspell": 3,
+   "lvlmin": 3,
+   "lvlatk": 3,
+   "spell": 2,
+   "cs": 2,
+   "crit": 1,
+   "critd": 1,
+   "spirit": 2,
+   "attr": 1,
+   "mana": 1
+  },
+  "req": [],
+  "craft": {
+   "lvlspell": 1,
+   "lvlmin": 1,
+   "lvlatk": 1
+  }
+ },
+ "quiver": {
+  "n": "Quiver",
+  "ne": "Quiver",
+  "m": "Quivers|ซองธนู",
+  "w": {
+   "lvlatk": 3,
+   "as": 2,
+   "atkf": 2,
+   "crit": 2,
+   "critd": 2,
+   "proj": 2,
+   "eleatk": 2,
+   "life": 1,
+   "acc": 1,
+   "attr": 1
+  },
+  "req": [],
+  "craft": {
+   "lvlatk": 1
+  }
+ },
+ "amulet": {
+  "n": "สร้อย",
+  "ne": "Amulet",
+  "m": "Amulets|สร้อย",
+  "w": {
+   "lvlall": 3,
+   "lvlspell": 3,
+   "lvlatk": 3,
+   "lvlmin": 3,
+   "spirit": 3,
+   "crit": 1,
+   "critd": 2,
+   "life": 2,
+   "es": 2,
+   "mana": 1,
+   "manareg": 1,
+   "res": 1,
+   "resall": 2,
+   "chaos": 1,
+   "attr": 1,
+   "attrall": 2,
+   "rarity": 2,
+   "acc": 1,
+   "defp": 1,
+   "pctpool": 2
+  },
+  "req": [],
+  "craft": {
+   "lvlall": 1,
+   "lvlspell": 1,
+   "lvlatk": 1,
+   "lvlmin": 1,
+   "spirit": 1
+  }
+ },
+ "ring": {
+  "n": "แหวน",
+  "ne": "Ring",
+  "m": "Rings|แหวน",
+  "w": {
+   "res": 2,
+   "resall": 2,
+   "chaos": 2,
+   "life": 2,
+   "es": 1,
+   "attr": 1,
+   "attrall": 2,
+   "rarity": 2,
+   "atkf": 2,
+   "as": 3,
+   "cs": 2,
+   "acc": 1,
+   "mana": 1,
+   "manareg": 1,
+   "crit": 1
+  },
+  "req": [],
+  "craft": {
+   "as": 1
+  }
+ },
+ "belt": {
+  "n": "เข็มขัด",
+  "ne": "Belt",
+  "m": "Belts|เข็มขัด",
+  "w": {
+   "life": 3,
+   "res": 2,
+   "resall": 2,
+   "chaos": 2,
+   "attr": 1,
+   "flask": 2,
+   "deff": 1,
+   "mana": 1,
+   "lifereg": 1
+  },
+  "req": [],
+  "craft": {
+   "life": 1
+  }
+ },
+ "caster": {
+  "n": "อาวุธเวท (Wand / Staff / Sceptre)",
+  "ne": "Caster weapon (Wand / Staff / Sceptre)",
+  "m": "^(Wands|Staves|Sceptres|ไม้กายสิทธิ์|ไม้พลอง|คทา)$",
+  "w": {
+   "lvlspell": 3,
+   "lvlmin": 3,
+   "spell": 3,
+   "eled": 2,
+   "cs": 3,
+   "crit": 2,
+   "critd": 2,
+   "extra": 2,
+   "spirit": 3,
+   "mana": 1,
+   "manareg": 1,
+   "elef": 1,
+   "attr": 1,
+   "minion": 2,
+   "ally": 2,
+   "presence": 1
+  },
+  "req": [],
+  "craft": {
+   "lvlspell": 2,
+   "lvlmin": 2,
+   "spell": 1,
+   "spirit": 1
+  }
+ },
+ "melee": {
+  "n": "อาวุธระยะใกล้",
+  "ne": "Melee weapon",
+  "m": "Maces|Quarterstaves|Spears|Flails|Claws|Daggers|Swords|Axes|Talismans|กระบอง|ไม้พลองวรยุทธ์|หอก|ลูกตุ้ม|กรงเล็บ|มีด|ดาบ|ขวาน|เครื่องราง",
+  "w": {
+   "physp": 3,
+   "physf": 3,
+   "as": 3,
+   "lvlatk": 3,
+   "crit": 2,
+   "critd": 2,
+   "elef": 2,
+   "extra": 1,
+   "acc": 1,
+   "leech": 1,
+   "attr": 1,
+   "onhit": 1
+  },
+  "req": [],
+  "craft": {
+   "physp": 2,
+   "physf": 2,
+   "lvlatk": 1,
+   "as": 1
+  }
+ },
+ "ranged": {
+  "n": "ธนู / หน้าไม้ / Trap",
+  "ne": "Bow / Crossbow / Trap",
+  "m": "Bows|Crossbows|Traps|^ธนู$|หน้าไม้|กับดัก",
+  "w": {
+   "physp": 3,
+   "physf": 3,
+   "as": 3,
+   "lvlatk": 3,
+   "crit": 2,
+   "critd": 2,
+   "elef": 2,
+   "extra": 1,
+   "acc": 1,
+   "leech": 1,
+   "proj": 1,
+   "attr": 1
+  },
+  "req": [],
+  "craft": {
+   "physp": 2,
+   "physf": 2,
+   "lvlatk": 1,
+   "as": 1
+  }
+ },
+ "jewel": {
+  "n": "Jewel",
+  "ne": "Jewel",
+  "m": "Jewels|จิวเวล",
+  "w": {
+   "pctpool": 3,
+   "as": 2,
+   "cs": 2,
+   "crit": 1,
+   "critd": 2,
+   "spell": 1,
+   "minion": 1,
+   "physp": 1,
+   "eled": 1
+  },
+  "req": [],
+  "craft": {}
+ },
+ "other": {
+  "n": "อื่นๆ",
+  "ne": "Other",
+  "m": "$^",
+  "w": {
+   "life": 2,
+   "es": 1,
+   "res": 2,
+   "resall": 2,
+   "chaos": 2,
+   "attr": 1,
+   "spirit": 2,
+   "as": 2,
+   "cs": 2,
+   "crit": 1,
+   "critd": 1,
+   "rarity": 1
+  },
+  "req": [],
+  "craft": {}
+ }
+}

@@ -1,0 +1,12 @@
+page1.png 300 300 Greater Orb of Transmutation|Greater Orb of Augmentation|Uncut Support Gem|Uncut Skill Gem
+page2.png 300 600 Greater Storm Rune|Greater Desert Rune|Greater Iron Rune|Greater Glacial Rune|Storm Rune|Desert Rune|Iron Rune|Glacial Rune
+page3.png 524 119 Greater Storm Rune|Greater Desert Rune|Greater Iron Rune|Greater Glacial Rune|Storm Rune|Desert Rune|Iron Rune|Glacial Rune
+page4.png 537 651 Greater Storm Rune|Greater Desert Rune|Greater Iron Rune|Greater Glacial Rune|Storm Rune|Desert Rune|Iron Rune|Glacial Rune
+page5.png 342 131 Warding Rune of Protection|Greater Inspiration Rune|Greater Rebirth Rune|Greater Vision Rune|Inspiration Rune|Rebirth Rune|Vision Rune|Exalted Orb
+page6.png 433 588 Warding Rune of Protection|Greater Inspiration Rune|Greater Rebirth Rune|Greater Vision Rune|Inspiration Rune|Rebirth Rune|Vision Rune|Exalted Orb
+page9.png 300 450 Orb of Alchemy|Exalted Orb|Orb of Transmutation|Lesser Ward Rune|Lesser Rebirth Rune|Regal Orb
+page10.png 300 300 Greater Regal Orb|Greater Chaos Orb|Greater Exalted Orb|Greater Chaos Orb|Greater Exalted Orb|Greater Regal Orb
+page11.png 300 400 Verisium Pile
+page12.png 300 300 Courtesan Mannan's Rune of Cruelty|Lady Hestra's Rune of Winter|Lesser Stone Rune|Lesser Inspiration Rune|Orb of Transmutation
+page13.png 300 300 Saqawal's Rune of Memory|Saqawal's Rune of the Sky|Saqawal's Rune of Erosion|Verisium Pile
+page14.png 400 160 Greater Regal Orb|Greater Chaos Orb|Greater Exalted Orb|Greater Chaos Orb|Greater Exalted Orb|Greater Regal Orb

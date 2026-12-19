@@ -1,0 +1,1377 @@
+[
+{
+"en": "5x Random Currency",
+"th": "5x เงินตราแบบสุ่ม",
+"qty": [
+1
+]
+},
+{
+"en": "Adaptive Alloy",
+"th": "โลหะปรับตัว",
+"qty": [
+1
+]
+},
+{
+"en": "Adept Rune",
+"th": "อักขระช่ำชอง",
+"qty": [
+1
+]
+},
+{
+"en": "Aldur's Legacy",
+"th": "มรดกของอัลเดอร์",
+"qty": [
+1
+]
+},
+{
+"en": "Aldur's Saga",
+"th": "มหากาพย์ของอัลเดอร์",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Animosity",
+"th": "อักขระโบราณแห่งความเป็นปรปักษ์",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Blades",
+"th": "อักขระโบราณแห่งคมดาบ",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Control",
+"th": "อักขระโบราณแห่งการควบคุม",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Decay",
+"th": "อักขระโบราณแห่งการเสื่อมสลาย",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Detonation",
+"th": "อักขระโบราณแห่งการจุดระเบิด",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Discovery",
+"th": "อักขระโบราณแห่งการค้นพบ",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Dueling",
+"th": "อักขระโบราณแห่งการประลอง",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Extraction",
+"th": "อักขระโบราณแห่งการสกัด",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Mechanism",
+"th": "อักขระโบราณแห่งกลไก",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Prowess",
+"th": "อักขระโบราณแห่งความแกร่งกล้า",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Retaliation",
+"th": "อักขระโบราณแห่งการโต้กลับ",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Shattering",
+"th": "อักขระโบราณแห่งการแตกสลาย",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Splinters",
+"th": "อักขระโบราณแห่งสะเก็ด",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of Witchcraft",
+"th": "อักขระโบราณแห่งศาสตร์แม่มด",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of the Horde",
+"th": "อักขระโบราณแห่งฝูง",
+"qty": [
+1
+]
+},
+{
+"en": "Ancient Rune of the Titan",
+"th": "อักขระโบราณแห่งไททัน",
+"qty": [
+1
+]
+},
+{
+"en": "Arcanist's Etcher",
+"th": "Arcanist's Etcher",
+"qty": [
+2,
+4,
+6
+]
+},
+{
+"en": "Armourer's Scrap",
+"th": "Armourer's Scrap",
+"qty": [
+2,
+4,
+6
+]
+},
+{
+"en": "Artificer's Orb",
+"th": "Artificer's Orb",
+"qty": [
+1,
+2,
+3
+]
+},
+{
+"en": "Astrid's Creativity",
+"th": "ความสร้างสรรค์ของแอสทริด",
+"qty": [
+1
+]
+},
+{
+"en": "Betrayal of Aldur",
+"th": "การหักหลังอัลเดอร์",
+"qty": [
+1
+]
+},
+{
+"en": "Blacksmith's Whetstone",
+"th": "Blacksmith's Whetstone",
+"qty": [
+2,
+4,
+6
+]
+},
+{
+"en": "Blazing Flux",
+"th": "เปลวไหลเวียน",
+"qty": [
+1
+]
+},
+{
+"en": "Body Rune",
+"th": "อักขระกาย",
+"qty": [
+1
+]
+},
+{
+"en": "Breath of Aldur",
+"th": "ลมหายใจอัลเดอร์",
+"qty": [
+1
+]
+},
+{
+"en": "Cadigan's Epiphany",
+"th": "การตระหนักรู้ของแคดิแกน",
+"qty": [
+1
+]
+},
+{
+"en": "Celestial Alloy",
+"th": "โลหะดวงดาว",
+"qty": [
+1
+]
+},
+{
+"en": "Chaos Orb",
+"th": "Chaos Orb",
+"qty": [
+1,
+2,
+3,
+10
+]
+},
+{
+"en": "Charging Rune",
+"th": "อักขระชาร์จ",
+"qty": [
+1
+]
+},
+{
+"en": "Chilling Flux",
+"th": "ไอเย็นไหลเวียน",
+"qty": [
+1
+]
+},
+{
+"en": "Countess Seske's Rune of Archery",
+"th": "อักขระยิงธนูของเคาน์เตสเซสเก้",
+"qty": [
+1
+]
+},
+{
+"en": "Courtesan Mannan's Rune of Cruelty",
+"th": "อักขระอำมหิตของนางคณิกาแมนแน่น",
+"qty": [
+1
+]
+},
+{
+"en": "Crackling Flux",
+"th": "ประจุไหลเวียน",
+"qty": [
+1
+]
+},
+{
+"en": "Craiceann's Rune of Recovery",
+"th": "อักขระรักษาของเครเชียนน์",
+"qty": [
+1
+]
+},
+{
+"en": "Craiceann's Rune of Warding",
+"th": "อักขระคุ้มภัยของเครเชียนน์",
+"qty": [
+1
+]
+},
+{
+"en": "Cyclonic Alloy",
+"th": "โลหะพายุหมุน",
+"qty": [
+1
+]
+},
+{
+"en": "Desert Rune",
+"th": "อักขระทะเลทราย",
+"qty": [
+1
+]
+},
+{
+"en": "Divine Orb",
+"th": "Divine Orb",
+"qty": [
+1,
+2,
+3,
+10
+]
+},
+{
+"en": "Exalted Orb",
+"th": "Exalted Orb",
+"qty": [
+1,
+2,
+3
+]
+},
+{
+"en": "Expansive Alloy",
+"th": "โลหะขยายตัว",
+"qty": [
+1
+]
+},
+{
+"en": "Farrul's Rune of Grace",
+"th": "อักขระสง่างามของฟาร์รุล",
+"qty": [
+1
+]
+},
+{
+"en": "Farrul's Rune of the Chase",
+"th": "อักขระไล่ตามของฟาร์รุล",
+"qty": [
+1
+]
+},
+{
+"en": "Farrul's Rune of the Hunt",
+"th": "อักขระออกล่าของฟาร์รุล",
+"qty": [
+1
+]
+},
+{
+"en": "Fenumus' Rune of Agony",
+"th": "อักขระทุกข์ระทมของเฟนูมัส",
+"qty": [
+1
+]
+},
+{
+"en": "Fenumus' Rune of Draining",
+"th": "อักขระดูดกลืนของเฟนูมัส",
+"qty": [
+1
+]
+},
+{
+"en": "Fenumus' Rune of Spinning",
+"th": "อักขระชักใยของเฟนูมัส",
+"qty": [
+1
+]
+},
+{
+"en": "Gemcutter's Prism",
+"th": "Gemcutter's Prism",
+"qty": [
+1,
+2,
+3
+]
+},
+{
+"en": "Glacial Rune",
+"th": "อักขระน้ำค้างแข็ง",
+"qty": [
+1
+]
+},
+{
+"en": "Glassblower's Bauble",
+"th": "Glassblower's Bauble",
+"qty": [
+1,
+2,
+3
+]
+},
+{
+"en": "Greater Adept Rune",
+"th": "อักขระช่ำชองชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Body Rune",
+"th": "อักขระกายชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Chaos Orb",
+"th": "Chaos Orb ชั้นสูง",
+"qty": [
+1,
+3
+]
+},
+{
+"en": "Greater Charging Rune",
+"th": "อักขระชาร์จชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Desert Rune",
+"th": "อักขระทะเลทรายชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Exalted Orb",
+"th": "Exalted Orb ชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Glacial Rune",
+"th": "อักขระน้ำค้างแข็งชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Inspiration Rune",
+"th": "อักขระแรงบันดาลใจชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Iron Rune",
+"th": "อักขระเหล็กชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Jeweller's Orb",
+"th": "Jeweller's Orb ชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Mind Rune",
+"th": "อักขระจิตชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Orb of Augmentation",
+"th": "Orb of Augmentation ชั้นสูง",
+"qty": [
+1,
+3
+]
+},
+{
+"en": "Greater Orb of Transmutation",
+"th": "Orb of Transmutation ชั้นสูง",
+"qty": [
+1,
+3
+]
+},
+{
+"en": "Greater Rebirth Rune",
+"th": "อักขระกำเนิดใหม่ชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Regal Orb",
+"th": "Regal Orb ชั้นสูง",
+"qty": [
+1,
+3
+]
+},
+{
+"en": "Greater Resolve Rune",
+"th": "อักขระมุ่งมั่นชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Robust Rune",
+"th": "อักขระกำยำชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Stone Rune",
+"th": "อักขระศิลาชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Storm Rune",
+"th": "อักขระพายุชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Vision Rune",
+"th": "อักขระวิสัยทัศน์ชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Greater Ward Rune",
+"th": "อักขระวอร์ดชั้นสูง",
+"qty": [
+1
+]
+},
+{
+"en": "Hedgewitch Assandra's Rune of Wisdom",
+"th": "อักขระปัญญาของแม่มดเขตแดนแอซันดรา",
+"qty": [
+1
+]
+},
+{
+"en": "Hinekora's Lock",
+"th": "ปอยผมของฮิเนโครา",
+"qty": [
+1
+]
+},
+{
+"en": "Inspiration Rune",
+"th": "อักขระแรงบันดาลใจ",
+"qty": [
+1
+]
+},
+{
+"en": "Ire of Aldur",
+"th": "โทสะอัลเดอร์",
+"qty": [
+1
+]
+},
+{
+"en": "Iron Rune",
+"th": "อักขระเหล็ก",
+"qty": [
+1
+]
+},
+{
+"en": "Katla's Gloom",
+"th": "ความมืดมัวของแคทล่า",
+"qty": [
+1
+]
+},
+{
+"en": "Kolr's Hunt",
+"th": "การล่าของโคลร์",
+"qty": [
+1
+]
+},
+{
+"en": "Krillson's Bay Key",
+"th": "กุญแจอ่าวคริลล์สัน",
+"qty": [
+1
+]
+},
+{
+"en": "Lady Hestra's Rune of Winter",
+"th": "อักขระฤดูหนาวของคุณหญิงเฮสตรา",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Adept Rune",
+"th": "อักขระช่ำชองชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Body Rune",
+"th": "อักขระกายชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Charging Rune",
+"th": "อักขระชาร์จชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Desert Rune",
+"th": "อักขระทะเลทรายชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Glacial Rune",
+"th": "อักขระน้ำค้างแข็งชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Inspiration Rune",
+"th": "อักขระแรงบันดาลใจชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Iron Rune",
+"th": "อักขระเหล็กชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Jeweller's Orb",
+"th": "Jeweller's Orb ชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Mind Rune",
+"th": "อักขระจิตชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Rebirth Rune",
+"th": "อักขระกำเนิดใหม่ชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Resolve Rune",
+"th": "อักขระมุ่งมั่นชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Robust Rune",
+"th": "อักขระกำยำชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Stone Rune",
+"th": "อักขระศิลาชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Storm Rune",
+"th": "อักขระพายุชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Vision Rune",
+"th": "อักขระวิสัยทัศน์ชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Lesser Ward Rune",
+"th": "อักขระวอร์ดชั้นต่ำ",
+"qty": [
+1
+]
+},
+{
+"en": "Masterwork Rune",
+"th": "อักขระชิ้นเอก",
+"qty": [
+1
+]
+},
+{
+"en": "Medved's Boon",
+"th": "พรของเม็ดเว็ด",
+"qty": [
+1
+]
+},
+{
+"en": "Medved's Saga",
+"th": "มหากาพย์ของเม็ดเว็ด",
+"qty": [
+1
+]
+},
+{
+"en": "Medved's Tending",
+"th": "การดูแลของเม็ดเว็ด",
+"qty": [
+1
+]
+},
+{
+"en": "Mind Rune",
+"th": "อักขระจิต",
+"qty": [
+1
+]
+},
+{
+"en": "Mirror of Kalandra",
+"th": "Mirror of Kalandra",
+"qty": [
+1
+]
+},
+{
+"en": "Mystic Alloy",
+"th": "โลหะลี้ลับ",
+"qty": [
+1
+]
+},
+{
+"en": "Olroth's Boon",
+"th": "พรของออลรอธ",
+"qty": [
+1
+]
+},
+{
+"en": "Olroth's Saga",
+"th": "มหากาพย์ของออลรอธ",
+"qty": [
+1
+]
+},
+{
+"en": "Orb of Alchemy",
+"th": "Orb of Alchemy",
+"qty": [
+1,
+3
+]
+},
+{
+"en": "Orb of Annulment",
+"th": "Orb of Annulment",
+"qty": [
+1,
+2,
+3
+]
+},
+{
+"en": "Orb of Augmentation",
+"th": "Orb of Augmentation",
+"qty": [
+1,
+2
+]
+},
+{
+"en": "Orb of Chance",
+"th": "Orb of Chance",
+"qty": [
+1,
+2,
+3
+]
+},
+{
+"en": "Orb of Transmutation",
+"th": "Orb of Transmutation",
+"qty": [
+1,
+2
+]
+},
+{
+"en": "Passion of Aldur",
+"th": "แรงปรารถนาอัลเดอร์",
+"qty": [
+1
+]
+},
+{
+"en": "Perfect Chaos Orb",
+"th": "Chaos Orb ไร้ที่ติ",
+"qty": [
+1,
+3
+]
+},
+{
+"en": "Perfect Exalted Orb",
+"th": "Exalted Orb ไร้ที่ติ",
+"qty": [
+1,
+3
+]
+},
+{
+"en": "Perfect Flux",
+"th": "ความสมบูรณ์แบบไหลเวียน",
+"qty": [
+1
+]
+},
+{
+"en": "Perfect Jeweller's Orb",
+"th": "Jeweller's Orb ไร้ที่ติ",
+"qty": [
+1
+]
+},
+{
+"en": "Perfect Orb of Augmentation",
+"th": "Orb of Augmentation ไร้ที่ติ",
+"qty": [
+1,
+3
+]
+},
+{
+"en": "Perfect Orb of Transmutation",
+"th": "Orb of Transmutation ไร้ที่ติ",
+"qty": [
+1,
+3
+]
+},
+{
+"en": "Perfect Regal Orb",
+"th": "Regal Orb ไร้ที่ติ",
+"qty": [
+3
+]
+},
+{
+"en": "Prismatic Alloy",
+"th": "โลหะหลากสี",
+"qty": [
+1
+]
+},
+{
+"en": "Protective Alloy",
+"th": "โลหะคุ้มครอง",
+"qty": [
+1
+]
+},
+{
+"en": "Rebirth Rune",
+"th": "อักขระกำเนิดใหม่",
+"qty": [
+1
+]
+},
+{
+"en": "Regal Orb",
+"th": "Regal Orb",
+"qty": [
+1,
+2,
+3
+]
+},
+{
+"en": "Resolve Rune",
+"th": "อักขระมุ่งมั่น",
+"qty": [
+1
+]
+},
+{
+"en": "Robust Rune",
+"th": "อักขระกำยำ",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of Accumulation",
+"th": "อักขระแห่งการสะสม",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of Confrontation",
+"th": "อักขระแห่งการเผชิญหน้า",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of Consistency",
+"th": "อักขระแห่งความคงเส้นคงวา",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of Culmination",
+"th": "อักขระแห่งจุดสูงสุด",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of Foundations",
+"th": "อักขระแห่งรากฐาน",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of Liberation",
+"th": "อักขระแห่งการปลดแอก",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of Reach",
+"th": "อักขระแห่งเงื้อมมือ",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of Renown",
+"th": "อักขระแห่งการเลื่องลือ",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of Vital Flame",
+"th": "อักขระแห่งเพลิงชีวิต",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of Vitality",
+"th": "อักขระแห่งกำลังวังชา",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of the Blossom",
+"th": "อักขระแห่งการผลิบาน",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of the Hunt",
+"th": "อักขระแห่งการออกล่า",
+"qty": [
+1
+]
+},
+{
+"en": "Rune of the Prism",
+"th": "อักขระแห่งปริซึม",
+"qty": [
+1
+]
+},
+{
+"en": "Runic Alloy",
+"th": "โลหะเจืออักขระ",
+"qty": [
+1,
+2
+]
+},
+{
+"en": "Saqawal's Rune of Erosion",
+"th": "อักขระกัดกร่อนของซาคาวอล",
+"qty": [
+1
+]
+},
+{
+"en": "Saqawal's Rune of Memory",
+"th": "อักขระความทรงจำของซาคาวอล",
+"qty": [
+1
+]
+},
+{
+"en": "Saqawal's Rune of the Sky",
+"th": "อักขระนภาของซาคาวอล",
+"qty": [
+1
+]
+},
+{
+"en": "Serle's Triumph",
+"th": "ชัยชนะของเซอร์ล",
+"qty": [
+1
+]
+},
+{
+"en": "Sovereign Alloy",
+"th": "โลหะประมุข",
+"qty": [
+1
+]
+},
+{
+"en": "Stone Rune",
+"th": "อักขระศิลา",
+"qty": [
+1
+]
+},
+{
+"en": "Storm Rune",
+"th": "อักขระพายุ",
+"qty": [
+1
+]
+},
+{
+"en": "Swift Alloy",
+"th": "โลหะว่องไว",
+"qty": [
+1
+]
+},
+{
+"en": "Thane Girt's Rune of Wildness",
+"th": "อักขระดุร้ายของเธนเกิร์ท",
+"qty": [
+1
+]
+},
+{
+"en": "Thane Grannell's Rune of Mastery",
+"th": "อักขระช่ำชองของเธนแกรนเรล",
+"qty": [
+1
+]
+},
+{
+"en": "Thane Leld's Rune of Spring",
+"th": "อักขระฤดูใบไม้ผลิของเธนเลลด์",
+"qty": [
+1
+]
+},
+{
+"en": "Thane Myrk's Rune of Summer",
+"th": "อักขระฤดูร้อนของเธนมิร์ค",
+"qty": [
+1
+]
+},
+{
+"en": "Thaumaturgic Flux",
+"th": "มนต์มณีไหลเวียน",
+"qty": [
+1
+]
+},
+{
+"en": "The Greatwolf's Rune of Claws",
+"th": "อักขระอุ้งเล็บขององค์หมาป่า",
+"qty": [
+1
+]
+},
+{
+"en": "The Greatwolf's Rune of Willpower",
+"th": "อักขระอำนาจจิตขององค์หมาป่า",
+"qty": [
+1
+]
+},
+{
+"en": "The Runebinder's Alloy",
+"th": "โลหะผู้ผนึกอักขระ",
+"qty": [
+1
+]
+},
+{
+"en": "The Runefather's Alloy",
+"th": "โลหะอักขรบิดา",
+"qty": [
+1
+]
+},
+{
+"en": "Thrud's Might",
+"th": "ความองอาจของธรัด",
+"qty": [
+1
+]
+},
+{
+"en": "Transcendent Alloy",
+"th": "โลหะเหนือธรรมชาติ",
+"qty": [
+1
+]
+},
+{
+"en": "Uhtred's Boon",
+"th": "พรของเออห์เทร็ด",
+"qty": [
+1
+]
+},
+{
+"en": "Uhtred's Saga",
+"th": "มหากาพย์ของเออห์เทร็ด",
+"qty": [
+1
+]
+},
+{
+"en": "Uhtred's Sidereus",
+"th": "ห้วงดาราของเออห์เทร็ด",
+"qty": [
+1
+]
+},
+{
+"en": "Uncut Skill Gem",
+"th": "หินสกิลหยาบ",
+"qty": [
+1
+]
+},
+{
+"en": "Uncut Spirit Gem",
+"th": "หินพลังวิญญาณหยาบ",
+"qty": [
+1
+]
+},
+{
+"en": "Uncut Support Gem",
+"th": "หินเสริมหยาบ",
+"qty": [
+1
+]
+},
+{
+"en": "Verisium Pile",
+"th": "กองเวรีเซียม",
+"qty": [
+1
+]
+},
+{
+"en": "Vision Rune",
+"th": "อักขระวิสัยทัศน์",
+"qty": [
+1
+]
+},
+{
+"en": "Void Flux",
+"th": "ห้วงว่างไหลเวียน",
+"qty": [
+1
+]
+},
+{
+"en": "Vorana's Boon",
+"th": "พรของวอราน่า",
+"qty": [
+1
+]
+},
+{
+"en": "Vorana's Carnage",
+"th": "การนองเลือดของวอราน่า",
+"qty": [
+1
+]
+},
+{
+"en": "Vorana's Saga",
+"th": "มหากาพย์ของวอราน่า",
+"qty": [
+1
+]
+},
+{
+"en": "Ward Rune",
+"th": "อักขระวอร์ด",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Annihilation",
+"th": "อักขระปัดเป่าแห่งการทำลายล้าง",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Armature",
+"th": "อักขระปัดเป่าแห่งโครงเกราะ",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Bodyguards",
+"th": "อักขระปัดเป่าแห่งองครักษ์",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Courage",
+"th": "อักขระปัดเป่าแห่งความกล้าหาญ",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Desperation",
+"th": "อักขระปัดเป่าแห่งความจนตรอก",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Disintegration",
+"th": "อักขระปัดเป่าแห่งการแหลกสลาย",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Equinox",
+"th": "อักขระปัดเป่าแห่งวิษุวัต",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Glancing",
+"th": "อักขระปัดเป่าแห่งการแฉลบ",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Heart",
+"th": "อักขระปัดเป่าแห่งหัวใจ",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Hollowing",
+"th": "อักขระปัดเป่าแห่งการคว้าน",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Nourishment",
+"th": "อักขระปัดเป่าแห่งการบำรุง",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Obsession",
+"th": "อักขระปัดเป่าแห่งความหมกมุ่น",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Protection",
+"th": "อักขระปัดเป่าแห่งการคุ้มครอง",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Reinforcement",
+"th": "อักขระปัดเป่าแห่งกำลังเสริม",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Salvaging",
+"th": "อักขระปัดเป่าแห่งการเก็บกู้",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Stability",
+"th": "อักขระปัดเป่าแห่งความเสถียร",
+"qty": [
+1
+]
+},
+{
+"en": "Warding Rune of Symbiosis",
+"th": "อักขระปัดเป่าแห่งการพึ่งพา",
+"qty": [
+1
+]
+}
+]

@@ -1,0 +1,28 @@
+# POE2Triage — ตัวคัดไอเทม Path of Exile 2 (เกมภาษาไทย)
+
+ชี้ไอเทมในเกมแล้วกดปุ่ม → แถบผลขึ้นข้างหน้าต่างไอเทม: **PRICELESS** (ขาย vendor) / **CHECK** (ควรเช็คราคา) / **VALUABLE** (น่าแพง) / **CRAFT** (เก็บไว้คราฟ) ตามคะแนน MOD
+มีแถบอัตราแลกเปลี่ยน (ราคาจาก poe.ninja และเว็บตลาดทางการ), อ่านหน้า "ชุดรูปอักขระ" และ "ค้าเงินตรา" จากจอ, แคปจอ/ภาพลอย
+
+## ใช้งาน (ไม่ต้องแก้โค้ด)
+โหลด `POE2Triage.exe` จากหน้า **Releases** (ด้านขวาของหน้านี้) → ดับเบิลคลิกเปิดได้เลย (ไฟล์เดียว แตกตัวเองตอนเปิดครั้งแรก)
+หรือโหลด `POE2Triage.zip` แตกไว้ในโฟลเดอร์ที่เขียนไฟล์ได้ แล้วเปิด `POE2Triage.exe` · วิธีใช้อยู่ใน `อ่านก่อนใช้.txt` ใน zip
+Windows ขึ้น "Windows ป้องกันพีซีของคุณ" → "ข้อมูลเพิ่มเติม" → "เรียกใช้" (โปรแกรมไม่มีลายเซ็นบริษัท)
+
+## แก้โค้ด / build เอง
+- ภาษา C# 5 + WPF (.NET Framework 4) ใช้ตัวคอมไพล์ที่มากับ Windows ไม่ต้องลง Visual Studio
+- build: `powershell -ExecutionPolicy Bypass -File build.ps1` (ปิดโปรแกรมก่อน) → ได้ `POE2Triage.exe`
+- ตัวอ่านภาษาไทย = Tesseract: เอาโฟลเดอร์ `tesseract\` จาก `POE2Triage.zip` ใน Releases มาวางข้าง exe (หรือติดตั้ง Tesseract + `tha.traineddata` เอง)
+- ไฟล์หลัก: `Triage.cs` (ปุ่มลัด/ก๊อปข้อความ/จับภาพ/ถาด), `Engine.cs` (อ่านของ + คิดคะแนน), `Detect.cs` (หาหน้าต่างไอเทมในภาพจอ), `Overlay.cs` (แถบผล), `Price.cs` (Vaal Orb ลอย + แถบราคา), `Market.cs` (เว็บตลาด), `Runes.cs` + `RuneIcons.cs` (หน้าชุดรูปอักขระ), `Order.cs` (หน้าค้าเงินตรา), `Settings.cs` (ตั้งคะแนน MOD), `Picture.cs` (แคปจอ/ภาพลอย)
+- ข้อมูล `data\`: `categories.json` + `slots.json` (กลุ่ม MOD/น้ำหนัก), `thai-mod-texts.json`, `names-th.json`, `runeshape.json` (รางวัลชุดรูปอักขระ), `runebook.json` (สมุดจำชุดรูป)
+- ทำไฟล์เดียวส่งเพื่อน: ทำโฟลเดอร์ `dist\POE2Triage\` (exe + `data\` + `tesseract\` + `config.json` + `vaal.ico` + `อ่านก่อนใช้.txt`) → zip เป็น `dist\POE2Triage.zip` → `powershell -File setup\build-portable.ps1`
+
+## สมุดจำชุดรูปอักขระ
+โปรแกรมจำรูปอักขระด้านซ้ายของแต่ละแถว ชุดที่ไม่อยู่ในสมุดจะขึ้น "?" ส้ม และเก็บภาพไว้ใน `runes-new\` ข้างโปรแกรม
+สร้างสมุดใหม่: วางภาพจอ 1920×1080 ใน `test\runes\book-public\` แล้ว
+`POE2Triage.exe --runes-book test/runes/book-public <โฟลเดอร์ผล> test/runes/book-labels.txt` → ก๊อป `runebook.json` ไป `data\`
+(`book-labels.txt` = แก้ชื่อแถวที่ตัวหนังสืออ่านผิด) · ภาพในโฟลเดอร์นี้ถมดำด้านขวาไว้ (มีชื่อผู้เล่นคนอื่น)
+
+## หมายเหตุ
+- พัฒนาต่อจากโปรแกรม Poe2Triage v1.4 (ข้อมูลกลุ่ม MOD และข้อความไทยของ MOD มาจากโปรแกรมนั้น)
+- ไม่เกี่ยวข้องกับ Grinding Gear Games · โปรแกรมกด Ctrl+C ในเกมเพื่อก๊อปข้อความไอเทม ไม่ได้อ่านหรือแก้ไฟล์เกม
+- ฟอนต์ Noto Sans Thai (OFL, `data\fonts\OFL.txt`) · Tesseract OCR (Apache 2.0)

@@ -1,0 +1,22 @@
+# Only the source, data and tools go to GitHub. Everything else here is the owner's own
+# (settings, prices, logs, screenshots, backups, built files).
+/*
+!/.gitignore
+!/README.md
+!/*.cs
+!/build.ps1
+!/app.manifest
+!/vaal.ico
+!/assets/
+!/data/
+!/setup/
+/setup/stamp.txt
+!/tools/
+!/test/
+/test/*
+!/test/*.sh
+!/test/runes/
+/test/runes/*
+!/test/runes/book-public/
+!/test/runes/book-labels.txt
+!/test/runes/expected.txt

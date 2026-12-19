@@ -1,0 +1,207 @@
+[
+ [
+  "ms",
+  "Movement Speed",
+  "increased Movement Speed"
+ ],
+ [
+  "life",
+  "+ Maximum Life",
+  "to maximum Life"
+ ],
+ [
+  "pctpool",
+  "% Max Life / ES / Mana",
+  "increased maximum (Life|Energy Shield|Mana)"
+ ],
+ [
+  "es",
+  "+ Maximum Energy Shield",
+  "to maximum Energy Shield"
+ ],
+ [
+  "defp",
+  "% Armour / Evasion / ES",
+  "^#% increased (Armour|Evasion Rating|Energy Shield)( and (Armour|Evasion|Energy Shield))?$"
+ ],
+ [
+  "deff",
+  "+ Armour / Evasion (flat)",
+  "^\\+# to (Armour|Evasion Rating)$"
+ ],
+ [
+  "res",
+  "Fire / Cold / Lightning Res",
+  "to (Fire|Cold|Lightning) Resistance"
+ ],
+ [
+  "resall",
+  "All Elemental Res",
+  "to all Elemental Resistances"
+ ],
+ [
+  "chaos",
+  "Chaos Res",
+  "to Chaos Resistance"
+ ],
+ [
+  "attr",
+  "Str / Dex / Int",
+  "to (Strength|Dexterity|Intelligence)( and (Strength|Dexterity|Intelligence))?$"
+ ],
+ [
+  "attrall",
+  "All Attributes",
+  "to all Attributes"
+ ],
+ [
+  "spirit",
+  "Spirit (+ / %)",
+  "Spirit$"
+ ],
+ [
+  "mana",
+  "+ Maximum Mana",
+  "to maximum Mana"
+ ],
+ [
+  "manareg",
+  "Mana Regen",
+  "Mana Regeneration"
+ ],
+ [
+  "lifereg",
+  "Life Regen",
+  "Life Regeneration"
+ ],
+ [
+  "rarity",
+  "Rarity of Items",
+  "Rarity of Items"
+ ],
+ [
+  "as",
+  "Attack Speed",
+  "increased Attack Speed"
+ ],
+ [
+  "cs",
+  "Cast Speed",
+  "increased Cast Speed"
+ ],
+ [
+  "physp",
+  "% Physical Damage",
+  "^#% increased Physical Damage$"
+ ],
+ [
+  "physf",
+  "Adds Physical Damage",
+  "^Adds # to # Physical Damage$"
+ ],
+ [
+  "elef",
+  "Adds Elemental / Chaos Damage",
+  "^Adds # to # (Fire|Cold|Lightning|Chaos) Damage$"
+ ],
+ [
+  "atkf",
+  "Adds Damage to Attacks",
+  "Damage to Attacks"
+ ],
+ [
+  "lvlall",
+  "+ Level of all Skills",
+  "to Level of all Skills"
+ ],
+ [
+  "lvlatk",
+  "+ Level Melee / Projectile",
+  "to Level of all (Melee|Projectile|Attack) Skills"
+ ],
+ [
+  "lvlspell",
+  "+ Level Spell Skills",
+  "to Level of all (\\w+ )?Spell Skills"
+ ],
+ [
+  "lvlmin",
+  "+ Level Minion Skills",
+  "to Level of all Minion Skills"
+ ],
+ [
+  "spell",
+  "Spell Damage",
+  "increased Spell Damage"
+ ],
+ [
+  "eled",
+  "% Fire / Cold / Lightning / Elemental Damage",
+  "^#% increased (Fire|Cold|Lightning|Chaos|Elemental) Damage$"
+ ],
+ [
+  "eleatk",
+  "Elemental Damage with Attacks",
+  "Elemental Damage with Attacks"
+ ],
+ [
+  "crit",
+  "Critical Hit Chance",
+  "^(?!.*against you).*Critical Hit Chance"
+ ],
+ [
+  "critd",
+  "Critical Damage Bonus",
+  "^(?!.*against you).*Critical (Spell )?Damage Bonus"
+ ],
+ [
+  "extra",
+  "Damage as Extra",
+  "as Extra"
+ ],
+ [
+  "leech",
+  "Leech",
+  "Leech"
+ ],
+ [
+  "acc",
+  "Accuracy",
+  "Accuracy Rating"
+ ],
+ [
+  "minion",
+  "Minion stats",
+  "^Minions? "
+ ],
+ [
+  "block",
+  "Block",
+  "Block chance"
+ ],
+ [
+  "proj",
+  "Projectile Speed / Damage",
+  "Projectile (Speed|Damage)"
+ ],
+ [
+  "flask",
+  "Flask / Charm",
+  "Flask|Charm"
+ ],
+ [
+  "onhit",
+  "Life / Mana on Hit or Kill",
+  "per Enemy (Hit|Killed)|on Kill"
+ ],
+ [
+  "ally",
+  "Allies in your Presence",
+  "Allies in your Presence"
+ ],
+ [
+  "presence",
+  "Presence Area",
+  "Presence Area"
+ ]
+]
