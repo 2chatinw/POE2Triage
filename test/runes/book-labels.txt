@@ -45,3 +45,6 @@ t-page3 436 skip
 t-page4 436 skip
 t-page5 389 skip
 t-page6 389 skip
+# runes-new 19 Dec 10:49 (first set found by the program itself): the text missed "ไร้ที่ติ"
+n01 234 1|Perfect Orb of Transmutation
+n01 281 1|Perfect Orb of Augmentation
