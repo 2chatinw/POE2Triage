@@ -752,8 +752,9 @@ namespace Poe2Triage
             {
                 var pd = new PriceData(dir); pd.Load(); pd.LoadGame(); Task.Run(() => pd.LoadExtra(true)); pdata = pd;
                 floater = new Floater(pd, System.IO.Path.Combine(dir, "price.json"), () => Quit());
+                floater.ScanExchange = ScanExchangeNow;   // the Simplifying Ratios page's scan button
                 floater.GetKey = () => cfg.Hotkey; floater.StartCapture = BeginCapture; floater.FinishCapture = EndCapture; floater.OpenSettings = OpenSettings;
-                if (GameInFront() || lastPid == myPid) floater.Show(); else orbHidden = true;   // no flash of the orb away from the game
+                floater.Show();   // owner 19 Dec: the orb stays when the game is minimized (it used to show only with the game in front)
             }
             catch (Exception ex) { Log.Write("floater: " + ex); }
 
@@ -942,14 +943,15 @@ namespace Poe2Triage
             try { var name = Process.GetProcessById((int)pid).ProcessName; lastIsGame = GameProcs.Any(g => string.Equals(g, name, StringComparison.OrdinalIgnoreCase)); } catch { }
             return lastIsGame;
         }
-        // the Vaal Orb shows only while the game (or one of our own windows) is in front, 18 Dec; a short grace so a flick of focus doesn't blink it
+        // 18 Dec the Vaal Orb showed only while the game (or one of our own windows) was in front; owner 19 Dec: "ไม่ต้องซ่อน เวลาพับจอเกม" -> it always shows
+        // (the scan key still works only with the game in front)
         readonly int myPid = Process.GetCurrentProcess().Id; DateTime orbSeen = DateTime.Now, gameSeen = DateTime.Now; int tickN; bool orbHidden;
         void Tick()
         {
             bool game = GameInFront();
             if (game) Register(); else Unregister();
             if (game || lastPid == myPid) orbSeen = DateTime.Now;
-            bool hide = (DateTime.Now - orbSeen).TotalMilliseconds > 600;
+            const bool hide = false;
             if (floater != null && hide != orbHidden) { orbHidden = hide; if (hide) floater.Hide(); else floater.Show(); Pics.SetVisible(!hide); }   // the pictures go with it
             if (WithGame && ++tickN % 30 == 0)   // every 3 s: started by the game watch = close 10 s after the game has gone
             {
@@ -1089,6 +1091,35 @@ namespace Poe2Triage
             else if (stage == 2 && ms > 700) { adv = plain; Done(); }   // no tiers: Judge says so
         }
 
+        // the Simplifying Ratios page's button (owner 19 Dec): read the ค้าเงินตรา window off the screen the strip is on, as the scan key does
+        void ScanExchangeNow()
+        {
+            if (busy) return;
+            SD.Rectangle scr; SD.Bitmap bmp = null;
+            try
+            {
+                var at = new SD.Point((int)((floater.Left + 20) * Pics.Scale(floater)), (int)((floater.Top + 20) * Pics.Scale(floater)));
+                scr = WF.Screen.FromPoint(at).Bounds;
+                bmp = new SD.Bitmap(scr.Width, scr.Height, SD.Imaging.PixelFormat.Format32bppArgb);
+                using (var g = SD.Graphics.FromImage(bmp)) g.CopyFromScreen(scr.Left, scr.Top, 0, 0, scr.Size);
+            }
+            catch (Exception ex) { Log.Write("exchange scan: " + ex.Message); if (bmp != null) bmp.Dispose(); return; }
+            int stride; var px = Pixels(bmp, out stride); int w = bmp.Width, h = bmp.Height; bmp.Dispose();
+            busy = true;
+            Task.Factory.StartNew(() =>
+            {
+                ExchRead x = null; var sb = new StringBuilder();
+                try { x = Exch.Read(px, stride, w, h, sb); } catch (Exception ex) { Log.Write("exchange: " + ex.Message); }
+                return x;
+            }).ContinueWith(t =>
+            {
+                busy = false;
+                var x = t.Status == TaskStatus.RanToCompletion ? t.Result : null;
+                if (x == null) { ShowNote("ไม่เจอหน้าค้าเงินตราบนจอ · เปิดหน้านั้นในเกมก่อนแล้วกดใหม่"); Log.Write("exchange scan: no window"); return; }
+                Log.Write("exchange page (button): " + x.Want + " / " + x.Have + " " + x.Rate);
+                ShowPage(x);
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+        }
         void ShowPage(object o)
         {
             if (o is List<RuneReward>) { floater.ShowRunes((List<RuneReward>)o); return; }

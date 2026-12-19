@@ -103,7 +103,7 @@ namespace Poe2Triage
             catch (Exception ex) { Log.Write("price load: " + ex.Message); }
         }
         // ---------- prices read off the game's ค้าเงินตรา window (17 Dec): beat poe.ninja for 3 hours (ninja is 1-2 h behind) ----------
-        public class GameRate { public double V; public DateTime At; public string Rate, Have; }
+        public class GameRate { public double V; public DateTime At; public string Rate, Have, W, H; }   // W, H: the ids of the scan's want / have sides ("L : R" = L of W for R of H)
         public Dictionary<string, GameRate> Game = new Dictionary<string, GameRate>();
         public const double GameHours = 3;
         public GameRate GameOf(PxItem it) { GameRate g; return it != null && Game.TryGetValue(it.Id, out g) && (DateTime.Now - g.At).TotalHours < GameHours ? g : null; }
@@ -118,7 +118,7 @@ namespace Poe2Triage
                 {
                     var d = (Dictionary<string, object>)kv.Value; DateTime at;
                     if (!DateTime.TryParseExact(S(d, "at"), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out at)) continue;
-                    Game[kv.Key] = new GameRate { V = Convert.ToDouble(d["v"], CultureInfo.InvariantCulture), At = at, Rate = S(d, "rate"), Have = S(d, "have") };
+                    Game[kv.Key] = new GameRate { V = Convert.ToDouble(d["v"], CultureInfo.InvariantCulture), At = at, Rate = S(d, "rate"), Have = S(d, "have"), W = S(d, "w"), H = S(d, "h") };
                 }
             }
             catch (Exception ex) { Log.Write("game rates: " + ex.Message); }
@@ -128,7 +128,7 @@ namespace Poe2Triage
             try
             {
                 var o = Game.Where(kv => (DateTime.Now - kv.Value.At).TotalHours < 24).ToDictionary(kv => kv.Key, kv => (object)new Dictionary<string, object> {
-                    { "v", kv.Value.V }, { "at", kv.Value.At.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) }, { "rate", kv.Value.Rate }, { "have", kv.Value.Have } });
+                    { "v", kv.Value.V }, { "at", kv.Value.At.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) }, { "rate", kv.Value.Rate }, { "have", kv.Value.Have }, { "w", kv.Value.W }, { "h", kv.Value.H } });
                 File.WriteAllText(GameFile, new JavaScriptSerializer().Serialize(o), new UTF8Encoding(false));
             }
             catch (Exception ex) { Log.Write("game rates save: " + ex.Message); }
@@ -466,8 +466,9 @@ namespace Poe2Triage
         List<PxSlot> saved; string setTitle;
         readonly HashSet<string> favs = new HashSet<string>();   // the pick list's stars (owner 18 Dec)
         // the pages (owner 18 Dec): click the title -> 3 buttons
-        static readonly string[] PageNames = { "Best Exchange Rate", "Best Selling Rate", "Currency rankings" };
-        int page; string sellId; StackPanel sellBox, rankBox; bool sellCheap;   // sellCheap: the selling table cheapest first (owner 18 Dec menu)      // a set filled in from the game (ชุดรูปอักขระ): the owner's own list waits in saved
+        static readonly string[] PageNames = { "Best Exchange Rate", "Best Selling Rate", "Simplifying Ratios", "Currency rankings" };   // Simplifying Ratios: owner 19 Dec, 3rd
+        int page; string sellId; StackPanel sellBox, rankBox, ratioBox; bool sellCheap;
+        string ratioWant = "divine", ratioHave = "exalted"; int ratioN = 1; public Action ScanExchange;   // Simplifying Ratios (owner 19 Dec: 1ก Divine, 2ก Exalted)   // sellCheap: the selling table cheapest first (owner 18 Dec menu)      // a set filled in from the game (ชุดรูปอักขระ): the owner's own list waits in saved
         IntPtr hwnd, prevFg;
         readonly Grid root = new Grid();
         readonly DispatcherTimer topT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -550,7 +551,11 @@ namespace Poe2Triage
                     if (d.TryGetValue("x", out v)) ox = Convert.ToDouble(v, CultureInfo.InvariantCulture);
                     if (d.TryGetValue("y", out v)) oy = Convert.ToDouble(v, CultureInfo.InvariantCulture);
                     if (d.TryGetValue("leaguePick", out v) && v != null) px.Pick = Convert.ToString(v);
-                    if (d.TryGetValue("page", out v) && v != null) page = Math.Max(0, Math.Min(2, Convert.ToInt32(v)));
+                    if (d.TryGetValue("page", out v) && v != null) page = Math.Max(0, Math.Min(3, Convert.ToInt32(v)));
+                    if (!d.ContainsKey("rw") && page == 2) page = 3;   // saved before Simplifying Ratios came in as page 3 (19 Dec): 2 was Currency rankings
+                    if (d.TryGetValue("rw", out v) && v != null) ratioWant = Convert.ToString(v);
+                    if (d.TryGetValue("rh", out v) && v != null) ratioHave = Convert.ToString(v);
+                    if (d.TryGetValue("rn", out v) && v != null) ratioN = Math.Max(1, Convert.ToInt32(v));
                     if (d.TryGetValue("sell", out v) && v != null) sellId = Convert.ToString(v);
                     if (d.TryGetValue("sellCheap", out v) && v is bool) sellCheap = (bool)v;
                     if (d.TryGetValue("favs", out v) && v is object[]) foreach (var f in (object[])v) if (f != null) favs.Add(Convert.ToString(f));
@@ -588,7 +593,16 @@ namespace Poe2Triage
             { var keepS = slots; slots = new[] { "transmute", "greater-orb-of-transmutation", "perfect-orb-of-transmutation", "regal", "greater-regal-orb", "perfect-regal-orb", "greater-jewellers-orb" }.Select(id => new PxSlot { Id = id }).ToList();
               Render(); UpdateLayout(); Save(outBase + "-tiers.png"); slots = keepS; Render(); }
             { int keepP = page; string keepSell = sellId;
-              page = 2; Expand(); Pump(() => false, 300); Save(outBase + "-rank.png");
+              page = 3; Expand(); Pump(() => false, 300); Save(outBase + "-rank.png");
+              { string kw = ratioWant, kh = ratioHave; int kn = ratioN;
+                page = 2; Expand(); Pump(() => false, 1500); Save(outBase + "-ratio.png");
+                ratioWant = "regal"; ratioHave = "exalted"; ratioN = 2; Expand(); Pump(() => false, 1500); Save(outBase + "-ratio2.png");
+                ratioWant = "exalted"; ratioHave = "divine"; ratioN = 1; Expand(); Pump(() => false, 1500); Save(outBase + "-ratio3.png");
+                var keepG = px.Game; px.Game = new Dictionary<string, PriceData.GameRate>();
+                page = 2; Expand(); ShowGameRate(new ExchRead { Want = "Chaos Orb", Have = "Exalted Orb", Rate = "1:15", L = 1, R = 15 }); ratioN = 2; FillRatio(); Pump(() => false, 800); Save(outBase + "-ratio4.png");
+                var t1 = ratioWant; ratioWant = ratioHave; ratioHave = t1; ratioN = 30; FillRatio(); Pump(() => false, 800); Save(outBase + "-ratio5.png");
+                px.Game = keepG; px.SaveGame();
+                ratioWant = kw; ratioHave = kh; ratioN = kn; }
               page = 1; sellId = "iron-rune"; Expand(); Pump(() => px.PairsNow(px.Any("iron-rune")) != null, 8000); FillSell(); Pump(() => false, 300); Save(outBase + "-sell.png");
               sellCheap = true; FillSell(); Pump(() => false, 300); Save(outBase + "-sell-cheap.png"); sellCheap = false;
               sellId = "mirror"; FillSell(); Pump(() => px.PairsNow(px.Any("mirror")) != null, 8000); FillSell(); Pump(() => false, 300); Save(outBase + "-sell-mirror.png");
@@ -662,7 +676,7 @@ namespace Poe2Triage
         {
             try
             {
-                var o = new Dictionary<string, object> { { "x", Math.Round(ox, 1) }, { "y", Math.Round(oy, 1) }, { "leaguePick", px.Pick }, { "favs", favs.OrderBy(f => f).ToArray() }, { "page", page }, { "sell", sellId }, { "sellCheap", sellCheap },
+                var o = new Dictionary<string, object> { { "x", Math.Round(ox, 1) }, { "y", Math.Round(oy, 1) }, { "leaguePick", px.Pick }, { "favs", favs.OrderBy(f => f).ToArray() }, { "page", page }, { "sell", sellId }, { "sellCheap", sellCheap }, { "rw", ratioWant }, { "rh", ratioHave }, { "rn", ratioN },
                     { "slots", (saved ?? slots).Select(s => new Dictionary<string, object> { { "id", s.Id }, { "q", s.Q } }).ToArray() } };
                 File.WriteAllText(stateFile, new JavaScriptSerializer().Serialize(o), new UTF8Encoding(false));
             }
@@ -919,9 +933,10 @@ namespace Poe2Triage
             head.Children.Add(hl);
             Draggable(head, null);
             sp.Children.Add(head);
-            strip = null; els.Clear(); sellBox = rankBox = null;
+            strip = null; els.Clear(); sellBox = rankBox = ratioBox = null;
             if (page == 0) { strip = new WrapPanel { Margin = new Thickness(0, 2, 0, 0), MaxWidth = 640 }; sp.Children.Add(strip); }   /* 8 slots + "+ ล้าง" on one row (17 Dec: 560 dropped ล้าง to a 2nd row) */
             else if (page == 1) { sellBox = new StackPanel { Margin = new Thickness(0, 6, 0, 0), Width = 340, HorizontalAlignment = HorizontalAlignment.Left }; sp.Children.Add(sellBox); }
+            else if (page == 2) { ratioBox = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Width = 380, HorizontalAlignment = HorizontalAlignment.Left }; sp.Children.Add(ratioBox); }
             else { rankBox = new StackPanel { Margin = new Thickness(0, 6, 0, 0) }; sp.Children.Add(rankBox); }
             // the item picker (opens under the strip on clicking a picture or +)
             pick = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Width = 380, HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
@@ -940,7 +955,7 @@ namespace Poe2Triage
             pr.Children.Add(q); pick.Children.Add(pr);
             var sv = new ScrollViewer { MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             list = new StackPanel(); sv.Content = list; pick.Children.Add(sv);
-            if (page != 2) sp.Children.Add(pick);
+            if (page != 3) sp.Children.Add(pick);
             // the gold "back to our list" button sits in the header now (the bottom row is gone, 18 Dec)
             if (saved != null && page == 0)
             {
@@ -1184,7 +1199,7 @@ namespace Poe2Triage
             if (BaseCur.Contains(have.Id) || !BaseCur.Contains(want.Id)) { target = want; v = x.R / x.L * have.V; other = have.Name; }
             else { target = have; v = x.L / x.R * want.V; other = want.Name; }
             if (target == null || v <= 0 || double.IsNaN(v)) return null;
-            px.Game[target.Id] = new PriceData.GameRate { V = v, At = DateTime.Now, Rate = x.Rate, Have = other };
+            px.Game[target.Id] = new PriceData.GameRate { V = v, At = DateTime.Now, Rate = x.Rate, Have = other, W = want.Id, H = have.Id };
             px.SaveGame();
             if (!slots.Any(sl => sl.Id == target.Id))
             {
@@ -1192,7 +1207,8 @@ namespace Poe2Triage
                 if (empty >= 0) slots[empty].Id = target.Id; else slots.Add(new PxSlot { Id = target.Id });
                 SaveSoon();
             }
-            if (!open || page != 0) { page = 0; Expand(); } else Render();
+            if (open && page == 2) { ratioWant = want.Id; ratioHave = have.Id; SaveSoon(); FillRatio(); }   // Simplifying Ratios: the scanned pair
+            else if (!open || page != 0) { page = 0; Expand(); } else Render();
             return target.Name + " = " + PriceData.Fmt(v * px.Ex) + " Ex (" + x.Rate + " " + other + ")";
         }
 
@@ -1263,7 +1279,8 @@ namespace Poe2Triage
         void Render()
         {
             if (page == 1) { FillSell(); Status(); return; }
-            if (page == 2) { FillRank(); Status(); return; }
+            if (page == 2) { FillRatio(); Status(); return; }
+            if (page == 3) { FillRank(); Status(); return; }
             if (strip == null) return;
             strip.Children.Clear(); els.Clear();
             for (int i = 0; i < slots.Count; i++)
@@ -1489,7 +1506,151 @@ namespace Poe2Triage
             if (sellBox.Children.Count > 0) sellBox.Children.RemoveAt(sellBox.Children.Count - 1);
             sellBox.Children.Add(T("ดึงอัตราแลกจาก poe.ninja ไม่ได้ (เน็ตหลุด?) · กด ↻ ลองใหม่", 10.5, "#E8A060"));
         }
-        // ---------- page 3: Currency rankings — every item of the Currency group by value, 4 columns, all shown (owner 18 Dec: all, no scrolling) ----------
+        // ---------- page 3: Simplifying Ratios (owner 19 Dec, design 2 of 6): what is wanted | what is given, as the game's ค้าเงินตรา window.
+        // The game takes whole numbers only, so the rate becomes its lowest whole ratio: the decimals moved away (× 10^n), then ÷ the
+        // greatest common divisor (1.25 : 3 -> 125 : 300 -> 5 : 12). The real numbers (owner 3ข): a rate read off the game as it is;
+        // a poe.ninja one with 2 decimals on its bigger side (268.37 Ex for 1 Divine -> 100 : 26837).
+        TextBlock ratioBig, ratioSub, ratioLine; TextBox ratioQty; Border ratioPay; TextBlock ratioPayT;
+        void FillRatio()
+        {
+            if (ratioBox == null) return;
+            ratioBox.Children.Clear();
+            PxItem w = px.Any(ratioWant), h = px.Any(ratioHave);
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Func<bool, FrameworkElement> side = (want) =>
+            {
+                var it = want ? w : h;
+                var col = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                var lab = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 1, 8, 2), Background = B(want ? "#FF2A3420" : "#FF3A2A18"), HorizontalAlignment = HorizontalAlignment.Center,
+                    Child = T(want ? "เงินตราที่ต้องการ" : "เงินตราที่มี", 11.5, want ? "#FFBFD9A0" : "#FFF2C48A", FontWeights.SemiBold) };
+                col.Children.Add(lab);
+                var box = new Grid { Width = 46, Height = 46, Cursor = Cursors.Hand, Background = B("#01000000"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 6) };
+                if (it != null)
+                {
+                    box.Children.Add(new Rectangle { RadiusX = 7, RadiusY = 7, Fill = B("#F0161A22"), Stroke = B("#FF3A3F4A"), StrokeThickness = 1 });
+                    var im = px.Img(it, 40, Dispatcher); im.HorizontalAlignment = HorizontalAlignment.Center; im.VerticalAlignment = VerticalAlignment.Center; box.Children.Add(im);
+                    var tm = PriceData.TierMark(it, 46); if (tm != null) box.Children.Add(tm);
+                    var tip = new StackPanel(); tip.Children.Add(ItemNames(it, 14)); tip.Children.Add(T("ราคากลาง " + PriceData.Div(px.Val(it)) + " Div · คลิกเพื่อเปลี่ยน", 11.5, "#8A8F99"));
+                    box.ToolTip = tip;
+                }
+                else { var d = Dash("?", 20); d.Width = 46; d.Height = 46; box.Children.Add(d); box.ToolTip = "คลิกเพื่อเลือกเงินตรา"; }
+                box.MouseLeftButtonUp += (o, ev) => { ev.Handled = true; OpenPick(want ? -2 : -3); };
+                col.Children.Add(box);
+                if (want)
+                {
+                    ratioQty = new TextBox { Text = ratioN.ToString(), Width = 70, FontSize = 14, FontWeight = FontWeights.SemiBold, HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(4, 2, 4, 3),
+                        Background = B("#FF0F1218"), Foreground = B("#FFF3E9DC"), CaretBrush = B("#FFF3E9DC"), BorderBrush = B("#FF5A5F6A"), FontFamily = Look.Ui, ToolTip = "จำนวนที่อยากได้ (คลิกแล้วพิมพ์)" };
+                    ratioQty.PreviewMouseLeftButtonDown += delegate { TakeKeys(); ratioQty.Focus(); };
+                    ratioQty.TextChanged += delegate { int n; if (int.TryParse(ratioQty.Text, out n) && n >= 1) { ratioN = Math.Min(99999, n); SaveSoon(); RatioCalc(); } };
+                    ratioQty.KeyDown += (o, ev) => { if (ev.Key == Key.Return || ev.Key == Key.Escape) { ratioQty.Text = ratioN.ToString(); GiveKeys(); } };
+                    col.Children.Add(ratioQty);
+                }
+                else
+                {
+                    ratioPayT = T("", 14, "#FFF3E9DC", FontWeights.SemiBold); ratioPayT.HorizontalAlignment = HorizontalAlignment.Center;
+                    ratioPay = new Border { MinWidth = 70, Padding = new Thickness(6, 2, 6, 3), BorderBrush = B("#FF3A3F4A"), BorderThickness = new Thickness(1), Background = B("#FF0F1218"), HorizontalAlignment = HorizontalAlignment.Center, Child = ratioPayT };
+                    col.Children.Add(ratioPay);
+                }
+                return col;
+            };
+            var l = side(true); Grid.SetColumn(l, 0); g.Children.Add(l);
+            var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0) };
+            var ml = T("อัตราลงตัว", 11, "#8A8F99"); ml.HorizontalAlignment = HorizontalAlignment.Center; mid.Children.Add(ml);
+            ratioBig = T("–", 24, "#FFEFCF6A", FontWeights.Bold); ratioBig.HorizontalAlignment = HorizontalAlignment.Center; mid.Children.Add(ratioBig);
+            ratioSub = T("", 10.5, "#8A8F99"); ratioSub.HorizontalAlignment = HorizontalAlignment.Center; ratioSub.TextAlignment = TextAlignment.Center; mid.Children.Add(ratioSub);
+            Grid.SetColumn(mid, 1); g.Children.Add(mid);
+            var r = side(false); Grid.SetColumn(r, 2); g.Children.Add(r);
+            ratioBox.Children.Add(g);
+            ratioLine = T("", 11.5, "#B9B3A8"); ratioLine.TextWrapping = TextWrapping.Wrap; ratioLine.TextAlignment = TextAlignment.Center; ratioLine.Margin = new Thickness(0, 8, 0, 0);
+            ratioBox.Children.Add(ratioLine);
+            // scan the ค้าเงินตรา window on screen: its rate updates the prices everywhere (as the scan key does) and fills both sides
+            var foot = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var scan = new Border { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), BorderBrush = B("#FF6A5A2A"), Background = B("#FF2A2410"), Padding = new Thickness(9, 2, 9, 3), Cursor = Cursors.Hand,
+                ToolTip = "เปิดหน้าค้าเงินตราในเกมไว้ แล้วกด: อ่านเงินตรา 2 ฝั่ง + อัตราตลาดจากจอ (อัปเดตราคาทั้งโปรแกรม)", Child = T("สแกนหน้าค้าเงินตรา", 11.5, "#FFEFCF6A", FontWeights.SemiBold) };
+            scan.MouseEnter += delegate { scan.Background = B("#FF3A3216"); }; scan.MouseLeave += delegate { scan.Background = B("#FF2A2410"); };
+            scan.MouseLeftButtonDown += (o, ev) => ev.Handled = true;
+            scan.MouseLeftButtonUp += (o, ev) => { ev.Handled = true; if (ScanExchange != null) ScanExchange(); };
+            DockPanel.SetDock(scan, Dock.Right); foot.Children.Add(scan);
+            var swap = new Border { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), BorderBrush = B("#FF3A3F4A"), Padding = new Thickness(9, 2, 9, 3), Cursor = Cursors.Hand, Background = B("#00000000"),
+                ToolTip = "สลับ ต้องการ ⇄ มี", Child = T("⇄ สลับ", 11.5, "#FFC9CED8"), HorizontalAlignment = HorizontalAlignment.Left };
+            swap.MouseLeftButtonDown += (o, ev) => ev.Handled = true;
+            swap.MouseLeftButtonUp += (o, ev) => { ev.Handled = true; var t0 = ratioWant; ratioWant = ratioHave; ratioHave = t0; SaveSoon(); FillRatio(); };
+            foot.Children.Add(swap);
+            ratioBox.Children.Add(foot);
+            RatioCalc();
+        }
+        static long Gcd(long a, long b) { while (b != 0) { long t = a % b; a = b; b = t; } return Math.Abs(a); }
+        // "2.4" -> 24, 1 decimal
+        static bool Dec(string s, out long num, out int dec)
+        {
+            num = 0; dec = 0; s = (s ?? "").Trim().Replace(",", "");
+            var m = System.Text.RegularExpressions.Regex.Match(s, @"^(\d+)(?:\.(\d+))?$"); if (!m.Success) return false;
+            string f = m.Groups[2].Value; dec = f.Length;
+            return long.TryParse(m.Groups[1].Value + f, out num) && dec <= 6;
+        }
+        // want : have as the smallest whole numbers; how: the steps, for the line under it
+        public static bool Lowest(string L, string R, out long a, out long b)
+        {
+            a = b = 0; long ln, rn; int ld, rd;
+            if (!Dec(L, out ln, out ld) || !Dec(R, out rn, out rd) || ln <= 0 || rn <= 0) return false;
+            int d = Math.Max(ld, rd); for (int i = ld; i < d; i++) ln *= 10; for (int i = rd; i < d; i++) rn *= 10;   // × 10^d both sides
+            long g = Gcd(ln, rn); a = ln / g; b = rn / g;                                                             // ÷ ห.ร.ม.
+            return true;
+        }
+        void RatioCalc()
+        {
+            if (ratioBig == null) return;
+            PxItem w = px.Any(ratioWant), h = px.Any(ratioHave);
+            Action<string, string> say = (big, line) => { ratioBig.Text = big; ratioSub.Text = ""; ratioLine.Text = line; ratioPayT.Text = "–"; ratioPayT.Foreground = B("#FF8A8F99"); };
+            if (w == null || h == null) { say("–", "คลิกรูปเพื่อเลือกเงินตราทั้งสองฝั่ง"); return; }
+            if (w.Id == h.Id) { say("–", "เลือกเงินตราคนละอย่าง"); return; }
+            // the rate: read off the game for this very pair (3 h), else the prices (game or poe.ninja) with 2 decimals on the bigger side
+            string L = null, R = null, from; var c = CultureInfo.InvariantCulture;
+            var gw = px.GameOf(w); var gh = px.GameOf(h);
+            Func<PriceData.GameRate, bool> pair = z => z != null && z.Rate != null && z.Rate.Contains(":") && ((z.W == w.Id && z.H == h.Id) || (z.W == h.Id && z.H == w.Id));
+            var gr = pair(gw) ? gw : pair(gh) ? gh : null;
+            if (gr != null)
+            {
+                var pr = gr.Rate.Split(':'); L = pr[0].Trim(); R = pr[1].Trim();
+                if (gr.W != w.Id) { var t0 = L; L = R; R = t0; }   // scanned the other way round
+                from = "ในเกม " + gr.At.ToString("HH:mm", c);
+            }
+            else
+            {
+                double vw = px.Val(w), vh = px.Val(h);
+                if (!(vw > 0) || !(vh > 0)) { say("–", "ยังไม่มีราคาของ " + (vw > 0 ? h.Name : w.Name) + " · กด ↻ หรือสแกนหน้าค้าเงินตรา"); return; }
+                double rr = vw / vh;   // have for 1 wanted
+                if (rr >= 1) { L = "1"; R = Math.Round(rr, 2).ToString("0.##", c); } else { L = Math.Round(1 / rr, 2).ToString("0.##", c); R = "1"; }
+                if (R == "0" || L == "0") { say("–", "ราคาต่างกันมากเกินไป"); return; }
+                from = px.GameOf(w) != null || px.GameOf(h) != null ? "ราคาในเกม + poe.ninja" : "poe.ninja";
+            }
+            long a, b;
+            if (!Lowest(L, R, out a, out b)) { say("–", "อ่านอัตรา " + L + " : " + R + " ไม่ได้"); return; }
+            ratioBig.Text = a.ToString("#,0", c) + " : " + b.ToString("#,0", c);
+            ratioSub.Text = "อัตรา " + L + " : " + R + "\n" + from;
+            ratioBig.ToolTip = L + " : " + R + " → ×10 ยกกำลังเท่าจำนวนทศนิยม → ÷ ห.ร.ม. = " + a + " : " + b;
+            long n = ratioN; string wn = w.Name.Replace(" Orb", ""), hn = h.Name.Replace(" Orb", "");
+            if (n * b % a == 0)
+            {
+                long pay = n * b / a;
+                ratioPayT.Text = pay.ToString("#,0", c); ratioPayT.Foreground = B("#FFF3E9DC"); ratioPay.ToolTip = null;
+                ratioLine.Text = "อยากได้ " + n + " " + wn + " → ใส่ " + n + " : " + pay.ToString("#,0", c) + " พอดี ✓";
+                ratioLine.Foreground = B("#FF7BD88F");
+            }
+            else
+            {
+                long up = (n * b + a - 1) / a; double over = up - (double)n * b / a; long k = (n + a - 1) / a;
+                ratioPayT.Text = up.ToString("#,0", c); ratioPayT.Foreground = B("#FFE8A060");
+                ratioPay.ToolTip = "ไม่ลงตัว: " + n + " อัน = " + ((double)n * b / a).ToString("0.###", c) + " " + hn + " (ใส่ทศนิยมไม่ได้) → ปัดขึ้น";
+                ratioLine.Text = "อยากได้ " + n + " " + wn + " ไม่ลงตัว → ใส่ " + (k * a).ToString("#,0", c) + " : " + (k * b).ToString("#,0", c) + " (ได้ " + (k * a).ToString("#,0", c) + " อัน พอดี)"
+                    + "  หรือ  " + n + " : " + up.ToString("#,0", c) + " (จ่ายเกิน " + over.ToString("0.##", c) + " " + hn + ")";
+                ratioLine.Foreground = B("#FFB9B3A8");
+            }
+        }
+        // ---------- page 4: Currency rankings — every item of the Currency group by value, 4 columns, all shown (owner 18 Dec: all, no scrolling) ----------
         void FillRank()
         {
             if (rankBox == null) return;
@@ -1565,6 +1726,7 @@ namespace Poe2Triage
         void Choose(string id)
         {
             if (page == 1) { sellId = id; ClosePick(); SaveSoon(); FillSell(); return; }
+            if (page == 2) { if (pickSlot == -3) ratioHave = id; else ratioWant = id; ClosePick(); SaveSoon(); FillRatio(); return; }
             if (slots.Where((sl, k) => k != pickSlot).Any(sl => sl.Id == id)) { ClosePick(); return; }   // already there
             if (pickSlot >= 0 && pickSlot < slots.Count) { slots[pickSlot].Id = id; slots[pickSlot].Note = null; slots[pickSlot].Unsure = false; }
             ClosePick(); SaveSoon(); Render();
