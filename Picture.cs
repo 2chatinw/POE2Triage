@@ -26,6 +26,10 @@ namespace Poe2Triage
     {
         public static readonly List<PicWin> Open = new List<PicWin>();
         public static bool Hidden;
+        // the pen (owner 19 Dec, design 5): one colour and size for every picture; size 1–100 % = 1–40 points on the picture at 100 %
+        public static readonly string[] PenColors = { "#FFFF4D4D", "#FFFFB020", "#FFFFE14D", "#FF4DD97A", "#FF4DB8FF", "#FFB07CFF", "#FFFFFFFF", "#FF111111" };
+        public static int PenColor = 0, PenSize = 15;
+        public static double PenWidth(int pct) { return 1 + 39.0 * (Math.Max(1, Math.Min(100, pct)) - 1) / 99; }
         // shown only while the game (or our own window) is in front, like the Vaal Orb
         public static void SetVisible(bool on) { Hidden = !on; foreach (var w in Open.ToList()) w.ShowAll(on); }
         public static double Scale(Visual v)
@@ -101,6 +105,16 @@ namespace Poe2Triage
             w.BeginCrop(); w.SetCrop(new Rect(0.2, 0.15, 0.5, 0.6)); Pump(300); Save(w, outBase + "-pic-crop.png");
             w.EndCrop(true); Pump(300); Save(w, outBase + "-pic-cropped.png");
             w.BeginCrop(); Pump(200); w.EndCrop(true); Pump(200); Save(w, outBase + "-pic-cropped2.png");   // again: nothing moves
+            // the pen (19 Dec): two strokes, undo the crop, undo a stroke, redo it
+            w.BeginPen(); Pics.PenColor = 0; Pics.PenSize = 15;
+            w.AddStroke(new[] { new Point(140, 90), new Point(200, 70), new Point(280, 95), new Point(300, 140), new Point(220, 170), new Point(150, 150), new Point(135, 100) });
+            Pics.PenColor = 4; Pics.PenSize = 40; w.Bar.Mode();
+            w.AddStroke(new[] { new Point(160, 230), new Point(240, 200), new Point(330, 240) });
+            Pump(300); Save(w, outBase + "-pic-pen.png");
+            w.Undo(); w.Undo(); Pump(300); Save(w, outBase + "-pic-undo2.png");   // the blue stroke, then the red one
+            w.Undo(); Pump(300); Save(w, outBase + "-pic-undo3.png");             // the crop: the whole picture, in place
+            w.Redo(); w.Redo(); Pump(300); Save(w, outBase + "-pic-redo.png");    // the crop and the red stroke again
+            w.EndPen(); Pump(200); Save(w, outBase + "-pic-bar.png");
             w.SetOp(0.6); w.SetThrough(true); w.Bar.Toggle(); Pump(300); Save(w, outBase + "-pic-hidden.png");
             w.Close();
         }
@@ -195,6 +209,13 @@ namespace Poe2Triage
         // cropping (owner 19 Dec, option 1 of the crop design): the part shown, as fractions of the picture; Cropping = the crop
         // frame is up (the whole picture, the rest darkened, 8 handles)
         readonly ImageBrush brush; Rect crop = new Rect(0, 0, 1, 1), sel; public bool Cropping; Canvas over;
+        // the pen (owner 19 Dec, design 5): strokes on a canvas the size of the whole picture at 100 %, scaled and moved with the zoom and crop;
+        // undo / redo: the strokes and the crops (owner 2ก)
+        readonly Grid layer; readonly Canvas ink; public bool Drawing; Polyline cur;
+        class Step { public Polyline Line; public Rect From, To; }
+        readonly List<Step> undo = new List<Step>(), redo = new List<Step>();
+        public bool CanUndo { get { return undo.Count > 0; } }
+        public bool CanRedo { get { return redo.Count > 0; } }
         public bool IsCropped { get { return crop.Width < 0.999 || crop.Height < 0.999; } }
         public PicBar Bar { get { return bar; } }
 
@@ -205,6 +226,22 @@ namespace Poe2Triage
             ResizeMode = ResizeMode.NoResize; SizeToContent = SizeToContent.WidthAndHeight; UseLayoutRounding = true; Left = x; Top = y; Title = "ภาพ POE2Triage";
             brush = new ImageBrush(src) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.RelativeToBoundingBox }; RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
             frame = new Border { Background = brush, BorderBrush = Look.B("#FF3A3F4A"), BorderThickness = new Thickness(1), Cursor = Cursors.SizeAll };
+            ink = new Canvas { Width = w0, Height = h0, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+            layer = new Grid { ClipToBounds = true }; layer.Children.Add(ink); frame.Child = layer;
+            layer.MouseLeftButtonDown += (s, e) =>
+            {
+                if (!Drawing) return;
+                e.Handled = true;
+                cur = new Polyline { Stroke = Look.B(Pics.PenColors[Pics.PenColor]), StrokeThickness = Pics.PenWidth(Pics.PenSize), StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+                var p = e.GetPosition(ink); cur.Points.Add(p); cur.Points.Add(p);   // a click alone = a dot
+                ink.Children.Add(cur); layer.CaptureMouse();
+            };
+            layer.MouseMove += (s, e) => { if (cur != null && layer.IsMouseCaptured) cur.Points.Add(e.GetPosition(ink)); };
+            layer.MouseLeftButtonUp += (s, e) =>
+            {
+                if (cur == null) return;
+                layer.ReleaseMouseCapture(); Did(new Step { Line = cur }); cur = null;
+            };
             Resize(); Corners();
             Content = frame;
             SourceInitialized += delegate
@@ -224,7 +261,7 @@ namespace Poe2Triage
             Closed += delegate { Pics.Open.Remove(this); try { if (bar != null) bar.Close(); } catch { } };
             frame.MouseLeftButtonDown += (s, e) =>
             {
-                if (Cropping) return;
+                if (Cropping || Drawing) return;
                 if (e.ClickCount == 2) { ZoomTo(1, e.GetPosition(frame)); return; }
                 try { DragMove(); } catch { }
             };
@@ -234,6 +271,9 @@ namespace Poe2Triage
         {
             var v = Cropping ? new Rect(0, 0, 1, 1) : crop;
             frame.Width = Math.Max(16, w0 * v.Width * zoom); frame.Height = Math.Max(16, h0 * v.Height * zoom); brush.Viewbox = v;
+            // the strokes follow the part shown (inside the 1 px border)
+            double kx = (frame.Width - 2) / (w0 * v.Width), ky = (frame.Height - 2) / (h0 * v.Height);
+            ink.RenderTransform = new MatrixTransform(kx, 0, 0, ky, -v.X * w0 * kx, -v.Y * h0 * ky);
             if (Cropping) LayoutOver();
         }
         // ---- cropping
@@ -241,20 +281,56 @@ namespace Poe2Triage
         {
             if (Cropping) return;
             if (Through) SetThrough(false);   // the handles need the mouse
+            if (Drawing) EndPen();
             if (over == null) MakeOver();
             Cropping = true; sel = crop;
             Left -= crop.X * w0 * zoom; Top -= crop.Y * h0 * zoom;   // the part shown stays where it is
-            Resize(); frame.Child = over; frame.Cursor = null;
+            Resize(); layer.Children.Add(over); frame.Cursor = null;
             if (bar != null) bar.Mode();
         }
         public void EndCrop(bool apply)
         {
             if (!Cropping) return;
+            var was = crop;
             if (apply) crop = sel;
-            Cropping = false; frame.Child = null; frame.Cursor = Through ? null : Cursors.SizeAll;
+            Cropping = false; layer.Children.Remove(over); frame.Cursor = Through ? null : Cursors.SizeAll;
             Left += crop.X * w0 * zoom; Top += crop.Y * h0 * zoom;
             Resize();
+            if (crop != was) Did(new Step { From = was, To = crop });
             if (bar != null) bar.Mode();
+        }
+        // ---- the pen
+        public void BeginPen()
+        {
+            if (Drawing) return;
+            if (Cropping) EndCrop(true);
+            if (Through) SetThrough(false);
+            Drawing = true; layer.Background = Look.B("#01000000"); frame.Cursor = Cursors.Pen;
+            if (bar != null) bar.Mode();
+        }
+        public void EndPen()
+        {
+            if (!Drawing) return;
+            if (cur != null) { layer.ReleaseMouseCapture(); Did(new Step { Line = cur }); cur = null; }
+            Drawing = false; layer.Background = null; frame.Cursor = Through ? null : Cursors.SizeAll;
+            if (bar != null) bar.Mode();
+        }
+        public void AddStroke(Point[] pts)   // --test-pic
+        {
+            var l = new Polyline { Stroke = Look.B(Pics.PenColors[Pics.PenColor]), StrokeThickness = Pics.PenWidth(Pics.PenSize), StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            foreach (var p in pts) l.Points.Add(p);
+            ink.Children.Add(l); Did(new Step { Line = l });
+        }
+        void Did(Step st) { undo.Add(st); redo.Clear(); if (bar != null) bar.Mode(); }
+        public void Undo() { if (undo.Count == 0) return; var st = undo[undo.Count - 1]; undo.RemoveAt(undo.Count - 1); Apply(st, false); redo.Add(st); if (bar != null) bar.Mode(); }
+        public void Redo() { if (redo.Count == 0) return; var st = redo[redo.Count - 1]; redo.RemoveAt(redo.Count - 1); Apply(st, true); undo.Add(st); if (bar != null) bar.Mode(); }
+        void Apply(Step st, bool forward)
+        {
+            if (st.Line != null) { if (forward) ink.Children.Add(st.Line); else ink.Children.Remove(st.Line); return; }
+            if (Cropping) EndCrop(false);
+            Rect a = forward ? st.From : st.To, b = forward ? st.To : st.From;
+            crop = b; Left += (b.X - a.X) * w0 * zoom; Top += (b.Y - a.Y) * h0 * zoom;   // the whole picture stays where it is
+            Resize();
         }
         public void FullPicture() { sel = new Rect(0, 0, 1, 1); if (Cropping) LayoutOver(); }
         public void SetCrop(Rect r) { sel = r; if (Cropping) LayoutOver(); }   // --test-pic
@@ -347,7 +423,7 @@ namespace Poe2Triage
         public double Zoom { get { return zoom; } }
         public void Follow() { if (bar != null && IsLoaded) bar.Place(Left, Top, ActualWidth, ActualHeight); }
         public void SetOp(double v) { Op = v; frame.Opacity = v; }
-        public void SetThrough(bool on) { if (on && Cropping) EndCrop(true); Through = on; Style(on); frame.Cursor = on || Cropping ? null : Cursors.SizeAll; }
+        public void SetThrough(bool on) { if (on && Cropping) EndCrop(true); if (on && Drawing) EndPen(); Through = on; Style(on); frame.Cursor = on || Cropping ? null : Cursors.SizeAll; }
         public void SetBar(bool on) { BarOn = on; Corners(); }
         void Style(bool through)
         {
@@ -363,13 +439,77 @@ namespace Poe2Triage
     }
 
     // the arrow (bottom-left over the picture) + the bar under it; see-through everywhere else
+    // owner 19 Dec (design 5 of the pen design): pictures, no words, on the buttons; the pen swaps the whole bar for the pen's bar
+    // (8 colours, size 1–100 %, ↶ ↷, ✓), as cropping does
     class PicBar : Window
     {
         const double ArrowH = 28;
-        readonly PicWin pic; readonly Border arrowBtn, barBox; readonly Path arrow; readonly TextBlock opText; readonly Border fill, knob, thru; readonly Grid track;
-        readonly StackPanel col; readonly DockPanel dp, dpCrop; readonly Border cropBtn;
+        readonly PicWin pic; readonly Border arrowBtn, barBox; readonly Path arrow; readonly TextBlock opText, sizeText; readonly Slider op, size;
+        readonly StackPanel col; readonly DockPanel dp, dpCrop, dpPen; readonly IconBtn thru, cropBtn, penBtn, undoBtn, redoBtn; readonly StackPanel dots;
 
-        static TextBlock T(string s, double size, string c) { return new TextBlock { Text = s, FontSize = size, Foreground = Look.B(c), FontFamily = Look.Ui, VerticalAlignment = VerticalAlignment.Center }; }
+        static TextBlock T(string s, double sz, string c) { return new TextBlock { Text = s, FontSize = sz, Foreground = Look.B(c), FontFamily = Look.Ui, VerticalAlignment = VerticalAlignment.Center }; }
+        // icons: 24 × 24 line drawings
+        const string IThru = "M10,10 v11 l3,-3 l2,4 l2,-1 l-2,-4 h4 z", ICrop = "M6,2 v14 a2,2 0 0 0 2,2 h14 M18,22 V8 a2,2 0 0 0 -2,-2 H2",
+            IPen = "M4,20 l4,-1 L19,8 l-3,-3 L5,16 z M14,7 l3,3", IUndo = "M9,14 L4,9 l5,-5 M4,9 h11 a5,5 0 0 1 0,10 h-3", IRedo = "M15,14 l5,-5 l-5,-5 M20,9 H9 a5,5 0 0 0 0,10 h3",
+            IDrop = "M12,3 c-4,5 -6,8 -6,11 a6,6 0 0 0 12,0 c0,-3 -2,-6 -6,-11 z", IDropHalf = "M12,20 a6,6 0 0 1 -6,-6 c0,-3 2,-6 6,-11 z",
+            ICheck = "M5,12 l5,5 L19,7", IFull = "M4,9 V4 h5 M15,4 h5 v5 M20,15 v5 h-5 M9,20 H4 v-5", ISize = "M5,19 L19,5";
+
+        class IconBtn : Border
+        {
+            readonly Canvas cv; bool on, off;
+            public IconBtn(string data, string tip, bool dashBox = false, string filled = null)
+            {
+                Width = 28; Height = 26; CornerRadius = new CornerRadius(6); BorderThickness = new Thickness(1); Cursor = Cursors.Hand; ToolTip = tip; VerticalAlignment = VerticalAlignment.Center; Margin = new Thickness(1, 0, 1, 0);
+                cv = new Canvas { Width = 24, Height = 24 };
+                if (dashBox) cv.Children.Add(new Rectangle { Width = 12, Height = 12, RadiusX = 1, RadiusY = 1, StrokeThickness = 1.8, StrokeDashArray = new DoubleCollection { 1.4, 1.4 }, Margin = new Thickness(3, 3, 0, 0) });
+                if (filled != null) cv.Children.Add(new Path { Data = Geometry.Parse(filled), StrokeThickness = 0 });
+                cv.Children.Add(new Path { Data = Geometry.Parse(data), StrokeThickness = 1.8, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round });
+                Child = new Viewbox { Width = 17, Height = 17, Child = cv };
+                Background = Look.B("#01000000");
+                MouseEnter += delegate { if (!on && !off) Background = Look.B("#FF262C38"); };
+                MouseLeave += delegate { Paint(); };
+                Paint();
+            }
+            public void Set(bool isOn, bool isOff) { on = isOn; off = isOff; Cursor = off ? null : Cursors.Hand; Paint(); }
+            void Paint()
+            {
+                string c = off ? "#FF4A4F5A" : on ? "#FFEFCF6A" : "#FFC9CED8";
+                Background = Look.B(on ? "#FF2A2410" : "#01000000"); BorderBrush = Look.B(on ? "#FF6A5A2A" : "#00000000");
+                foreach (Shape sh in cv.Children) { if (sh is Path && sh.StrokeThickness == 0) sh.Fill = Look.B(c); else sh.Stroke = Look.B(c); }
+            }
+            public bool Off { get { return off; } }
+        }
+        // the gold-and-pearl slider
+        class Slider : Grid
+        {
+            readonly Border fill, knob; readonly Func<double> get; readonly Action<double> set;
+            public Slider(Func<double> get, Action<double> set, double wheel)
+            {
+                this.get = get; this.set = set;
+                Height = 16; MinWidth = 50; Background = Look.B("#01000000"); Cursor = Cursors.Hand; Margin = new Thickness(4, 0, 4, 0); VerticalAlignment = VerticalAlignment.Center;
+                Children.Add(new Border { Height = 5, CornerRadius = new CornerRadius(2.5), Background = Look.B("#FF2A2F3A"), VerticalAlignment = VerticalAlignment.Center });
+                fill = new Border { Height = 5, CornerRadius = new CornerRadius(2.5), Background = Look.B("#FFC9A75A"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+                knob = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = Look.B("#FFF3E9DC"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+                Children.Add(fill); Children.Add(knob);
+                MouseLeftButtonDown += (s, e) => { CaptureMouse(); Slide(e.GetPosition(this).X); e.Handled = true; };
+                MouseMove += (s, e) => { if (IsMouseCaptured) Slide(e.GetPosition(this).X); };
+                MouseLeftButtonUp += (s, e) => ReleaseMouseCapture();
+                SizeChanged += delegate { Draw(); };
+                MouseWheel += (s, e) => { set(get() + (e.Delta > 0 ? wheel : -wheel)); e.Handled = true; };
+            }
+            void Slide(double x) { double w = Math.Max(1, ActualWidth - 14); set(Math.Max(0, Math.Min(1, (x - 7) / w))); }
+            public void Draw() { double w = Math.Max(0, ActualWidth - 14), p = Math.Max(0, Math.Min(1, get())); fill.Width = 7 + w * p; knob.Margin = new Thickness(w * p, 0, 0, 0); }
+        }
+        static FrameworkElement Sep() { return new Border { Width = 1, Height = 18, Background = Look.B("#FF3A3F4A"), Margin = new Thickness(5, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center }; }
+        static Border CloseBtn(PicWin pic)
+        {
+            var close = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(5), Background = Look.B("#FFB33A3A"), Cursor = Cursors.Hand, ToolTip = "ปิดภาพนี้", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) };
+            close.Child = new Path { Data = Geometry.Parse("M0,0 L7,7 M7,0 L0,7"), Stroke = Brushes.White, StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            close.MouseLeftButtonUp += delegate { pic.Close(); };
+            return close;
+        }
+        static void AddL(DockPanel d, params FrameworkElement[] es) { foreach (var e in es) { DockPanel.SetDock(e, Dock.Left); d.Children.Add(e); } }
+        static void AddR(DockPanel d, params FrameworkElement[] es) { foreach (var e in es) { DockPanel.SetDock(e, Dock.Right); d.Children.Add(e); } }
 
         public PicBar(PicWin pic)
         {
@@ -387,55 +527,58 @@ namespace Poe2Triage
             arrowBtn.MouseEnter += delegate { arrowBtn.Background = Look.B("#FF2A2F3A"); }; arrowBtn.MouseLeave += delegate { arrowBtn.Background = Look.B("#D9161A22"); };
             arrowBtn.MouseLeftButtonUp += delegate { SetBar(!pic.BarOn); };
             ar.Children.Add(arrowBtn); col.Children.Add(ar);
-            // the bar
-            barBox = new Border { Background = Look.B("#FF161A22"), BorderBrush = Look.B("#FF3A3F4A"), BorderThickness = new Thickness(1, 0, 1, 1), CornerRadius = new CornerRadius(0, 0, 8, 8), Padding = new Thickness(10, 6, 6, 7) };
+            barBox = new Border { Background = Look.B("#FF161A22"), BorderBrush = Look.B("#FF3A3F4A"), BorderThickness = new Thickness(1, 0, 1, 1), CornerRadius = new CornerRadius(0, 0, 8, 8), Padding = new Thickness(6, 5, 8, 6) };
+
+            // the usual bar: ✕ | through, crop, pen | opacity
             dp = new DockPanel();
-            var close = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(5), Background = Look.B("#FFB33A3A"), Cursor = Cursors.Hand, ToolTip = "ปิดภาพนี้", Margin = new Thickness(8, 0, 0, 0) };
-            close.Child = new Path { Data = Geometry.Parse("M0,0 L7,7 M7,0 L0,7"), Stroke = Brushes.White, StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            close.MouseLeftButtonUp += delegate { pic.Close(); };
-            DockPanel.SetDock(close, Dock.Right); dp.Children.Add(close);
-            thru = new Border { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), Padding = new Thickness(7, 1, 7, 2), Cursor = Cursors.Hand, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "คลิกทะลุ: เมาส์ผ่านภาพไปที่เกม (ลาก/ซูมภาพไม่ได้จนกว่าจะปิด)" };
-            thru.Child = T("คลิกทะลุ", 12, "#FF8A8F9A");
+            thru = new IconBtn(IThru, "คลิกทะลุ: เมาส์ผ่านภาพไปที่เกม (ลาก/ซูมภาพไม่ได้จนกว่าจะปิด)", true);
             thru.MouseLeftButtonUp += delegate { pic.SetThrough(!pic.Through); Look_(); };
-            DockPanel.SetDock(thru, Dock.Right); dp.Children.Add(thru);
-            cropBtn = Chip("ครอบ", "ครอบภาพ: ลากจุดรอบภาพเข้ามาเพื่อตัดขอบ แล้วกด เสร็จ"); cropBtn.Margin = new Thickness(8, 0, 0, 0);
+            cropBtn = new IconBtn(ICrop, "ครอบภาพ: ลากจุดรอบภาพเข้ามาเพื่อตัดขอบ");
             cropBtn.MouseLeftButtonUp += delegate { pic.BeginCrop(); };
-            DockPanel.SetDock(cropBtn, Dock.Right); dp.Children.Add(cropBtn);
-            opText = T("100%", 12, "#FFF3E9DC"); opText.Width = 34; opText.TextAlignment = TextAlignment.Right;
-            DockPanel.SetDock(opText, Dock.Right); dp.Children.Add(opText);
-            var lab = T("ทึบ", 12, "#FFA9AEB8"); lab.Margin = new Thickness(0, 0, 8, 0); DockPanel.SetDock(lab, Dock.Left); dp.Children.Add(lab);
-            // the opacity slider: gold fill + a pearl knob
-            track = new Grid { Height = 16, MinWidth = 60, Background = Look.B("#01000000"), Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 4, 0) };
-            track.Children.Add(new Border { Height = 5, CornerRadius = new CornerRadius(2.5), Background = Look.B("#FF2A2F3A"), VerticalAlignment = VerticalAlignment.Center });
-            fill = new Border { Height = 5, CornerRadius = new CornerRadius(2.5), Background = Look.B("#FFC9A75A"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
-            knob = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = Look.B("#FFF3E9DC"), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-            track.Children.Add(fill); track.Children.Add(knob);
-            MouseButtonEventHandler dn = (s, e) => { track.CaptureMouse(); Slide(e.GetPosition(track).X); e.Handled = true; };
-            track.MouseLeftButtonDown += dn;
-            track.MouseMove += (s, e) => { if (track.IsMouseCaptured) Slide(e.GetPosition(track).X); };
-            track.MouseLeftButtonUp += (s, e) => track.ReleaseMouseCapture();
-            track.SizeChanged += delegate { Look_(); };
-            track.MouseWheel += (s, e) => { SetOp(pic.Op + (e.Delta > 0 ? 0.05 : -0.05)); e.Handled = true; };
-            dp.Children.Add(track);
-            barBox.Child = dp;
-            // while cropping: a hint, "คืนภาพเต็ม", "เสร็จ ✓", close
+            penBtn = new IconBtn(IPen, "ปากกา: วาด/เขียนลงบนภาพ · ย้อนกลับ/ทำซ้ำอยู่ในแถบปากกา");
+            penBtn.MouseLeftButtonUp += delegate { pic.BeginPen(); };
+            var drop = new IconBtn(IDrop, "ความทึบของภาพ", false, IDropHalf); drop.Cursor = null; drop.Width = 22;
+            opText = T("100%", 12, "#FFF3E9DC"); opText.Width = 36; opText.TextAlignment = TextAlignment.Right;
+            op = new Slider(() => (pic.Op - 0.1) / 0.9, v => { SetOp(v > 1.5 ? v : 0.1 + 0.9 * v); }, 0.05 / 0.9);
+            AddL(dp, CloseBtn(pic), Sep(), thru, cropBtn, penBtn, Sep(), drop);
+            AddR(dp, opText); dp.Children.Add(op);
+
+            // while cropping: ✕ | crop (lit) hint … full picture, ✓
             dpCrop = new DockPanel();
-            var close2 = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(5), Background = Look.B("#FFB33A3A"), Cursor = Cursors.Hand, ToolTip = "ปิดภาพนี้", Margin = new Thickness(8, 0, 0, 0) };
-            close2.Child = new Path { Data = Geometry.Parse("M0,0 L7,7 M7,0 L0,7"), Stroke = Brushes.White, StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            close2.MouseLeftButtonUp += delegate { pic.Close(); };
-            DockPanel.SetDock(close2, Dock.Right); dpCrop.Children.Add(close2);
-            var done = Chip("เสร็จ ✓", "ครอบตามกรอบ (หรือดับเบิลคลิกในกรอบ)"); done.Margin = new Thickness(8, 0, 0, 0);
-            done.Background = Look.B("#FF2A2210"); done.BorderBrush = Look.B("#FFC9A75A"); ((TextBlock)done.Child).Foreground = Look.B("#FFF2D48A");
-            done.MouseLeftButtonUp += delegate { pic.EndCrop(true); };
-            DockPanel.SetDock(done, Dock.Right); dpCrop.Children.Add(done);
-            var full = Chip("คืนภาพเต็ม", "กรอบกลับเป็นทั้งภาพ"); full.Margin = new Thickness(8, 0, 0, 0);
-            full.MouseLeftButtonUp += delegate { pic.FullPicture(); };
-            DockPanel.SetDock(full, Dock.Right); dpCrop.Children.Add(full);
-            var hint = T("ลากจุดรอบภาพเข้ามา", 12, "#FFA9AEB8"); hint.TextTrimming = TextTrimming.CharacterEllipsis;
+            var cropOn = new IconBtn(ICrop, "กำลังครอบภาพ"); cropOn.Set(true, false); cropOn.Cursor = null;
+            var full = new IconBtn(IFull, "คืนภาพเต็ม: กรอบกลับเป็นทั้งภาพ"); full.MouseLeftButtonUp += delegate { pic.FullPicture(); };
+            var done = new IconBtn(ICheck, "เสร็จ: ครอบตามกรอบ (หรือดับเบิลคลิกในกรอบ)"); done.Set(true, false); done.MouseLeftButtonUp += delegate { pic.EndCrop(true); };
+            AddL(dpCrop, CloseBtn(pic), Sep(), cropOn);
+            AddR(dpCrop, done, full);
+            var hint = T("ลากจุดรอบภาพเข้ามา", 12, "#FFA9AEB8"); hint.Margin = new Thickness(6, 0, 4, 0); hint.TextTrimming = TextTrimming.CharacterEllipsis;
             dpCrop.Children.Add(hint);
+
+            // the pen: pen (lit) | 8 colours | size | ↶ ↷ ✓
+            dpPen = new DockPanel();
+            var penOn = new IconBtn(IPen, "ปากกา: ลากบนภาพเพื่อวาด · กด ✓ เมื่อเสร็จ"); penOn.Set(true, false); penOn.MouseLeftButtonUp += delegate { pic.EndPen(); };
+            dots = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            for (int i = 0; i < Pics.PenColors.Length; i++)
+            {
+                int n = i;
+                var g = new Grid { Width = 22, Height = 22, Cursor = Cursors.Hand, Background = Look.B("#01000000"), ToolTip = "สีปากกา" };
+                g.Children.Add(new Ellipse { Width = 20, Height = 20, StrokeThickness = 2 });
+                g.Children.Add(new Ellipse { Width = 14, Height = 14, Fill = Look.B(Pics.PenColors[i]), Stroke = Look.B("#66000000"), StrokeThickness = 1 });
+                g.MouseLeftButtonUp += delegate { Pics.PenColor = n; Look_(); };
+                dots.Children.Add(g);
+            }
+            var sz = new IconBtn(ISize, "ขนาดหัวปากกา 1–100%"); sz.Cursor = null; sz.Width = 20;
+            sizeText = T("15%", 12, "#FFF3E9DC"); sizeText.Width = 34; sizeText.TextAlignment = TextAlignment.Right;
+            size = new Slider(() => (Pics.PenSize - 1) / 99.0, v => { Pics.PenSize = (int)Math.Round(v > 1.5 ? v : 1 + 99 * v); Pics.PenSize = Math.Max(1, Math.Min(100, Pics.PenSize)); Look_(); }, 1 / 99.0 * 5);
+            undoBtn = new IconBtn(IUndo, "ย้อนกลับ (เส้นที่วาด / การครอบ)"); undoBtn.MouseLeftButtonUp += delegate { if (!undoBtn.Off) pic.Undo(); };
+            redoBtn = new IconBtn(IRedo, "ทำซ้ำ"); redoBtn.MouseLeftButtonUp += delegate { if (!redoBtn.Off) pic.Redo(); };
+            var penDone = new IconBtn(ICheck, "เสร็จ: เลิกวาด กลับแถบเดิม"); penDone.Set(true, false); penDone.MouseLeftButtonUp += delegate { pic.EndPen(); };
+            AddL(dpPen, penOn, Sep(), dots, Sep(), sz);
+            AddR(dpPen, penDone, redoBtn, undoBtn, Sep(), sizeText);
+            dpPen.Children.Add(size);
+
+            barBox.Child = dp;
             // the bar's empty space moves the picture too
-            barBox.MouseLeftButtonDown += (s, e) => { if (e.OriginalSource == barBox || e.OriginalSource == dp || e.OriginalSource == dpCrop) { try { pic.DragMove(); } catch { } } };
+            barBox.MouseLeftButtonDown += (s, e) => { if (e.OriginalSource == barBox || e.OriginalSource == dp || e.OriginalSource == dpCrop || e.OriginalSource == dpPen) { try { pic.DragMove(); } catch { } } };
             col.Children.Add(barBox);
             Content = col;
             SourceInitialized += delegate
@@ -445,15 +588,12 @@ namespace Poe2Triage
             };
             Look_();
         }
-        Border Chip(string text, string tip)
+        public void Mode()
         {
-            var b = new Border { CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1), BorderBrush = Look.B("#FF3A3F4A"), Background = Look.B("#00000000"), Padding = new Thickness(7, 1, 7, 2), Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, ToolTip = tip };
-            b.Child = T(text, 12, "#FFC9CED8");
-            b.MouseEnter += delegate { b.Opacity = 0.8; }; b.MouseLeave += delegate { b.Opacity = 1; };
-            return b;
+            barBox.Child = pic.Cropping ? dpCrop : pic.Drawing ? dpPen : dp;
+            if (!pic.BarOn && (pic.Cropping || pic.Drawing)) SetBar(true);
+            pic.Follow(); Look_();
         }
-        public void Mode() { barBox.Child = pic.Cropping ? dpCrop : dp; if (!pic.BarOn && pic.Cropping) SetBar(true); Look_(); }
-        void Slide(double x) { double w = Math.Max(1, track.ActualWidth - 14); SetOp(0.1 + 0.9 * Math.Max(0, Math.Min(1, (x - 7) / w))); }
         void SetOp(double v) { pic.SetOp(Math.Max(0.1, Math.Min(1, Math.Round(v * 100) / 100))); Look_(); }
         public void Show_Zoom(double z) { }
         public void Toggle() { SetBar(!pic.BarOn); }
@@ -468,17 +608,17 @@ namespace Poe2Triage
         {
             arrow.Data = Geometry.Parse(pic.BarOn ? "M0,0 L4,4 L8,0" : "M0,4 L4,0 L8,4");
             arrowBtn.ToolTip = pic.BarOn ? "ซ่อนแถบ" : "แสดงแถบ";
-            double w = Math.Max(0, track.ActualWidth - 14), p = (pic.Op - 0.1) / 0.9;
-            fill.Width = 7 + w * p; knob.Margin = new Thickness(w * p, 0, 0, 0);
-            opText.Text = Math.Round(pic.Op * 100) + "%";
-            thru.Background = Look.B(pic.Through ? "#FF14302A" : "#00000000"); thru.BorderBrush = Look.B(pic.Through ? "#FF2E8A6E" : "#FF3A3F4A");
-            ((TextBlock)thru.Child).Foreground = Look.B(pic.Through ? "#FF7BD8B8" : "#FF8A8F9A");
-            ((TextBlock)cropBtn.Child).Foreground = Look.B(pic.IsCropped ? "#FFF2D48A" : "#FFC9CED8");   // gold = this picture is cropped
+            op.Draw(); opText.Text = Math.Round(pic.Op * 100) + "%";
+            size.Draw(); sizeText.Text = Pics.PenSize + "%";
+            thru.Set(pic.Through, false);
+            cropBtn.Set(pic.IsCropped, false);   // gold = this picture is cropped
+            undoBtn.Set(false, !pic.CanUndo); redoBtn.Set(false, !pic.CanRedo);
+            for (int i = 0; i < dots.Children.Count; i++) ((Ellipse)((Grid)dots.Children[i]).Children[0]).Stroke = Look.B(i == Pics.PenColor ? "#FFEFCF6A" : "#00000000");
         }
-        // the arrow sits over the picture's bottom-left; the bar right under the picture, at least 300 wide
+        // the arrow sits over the picture's bottom-left; the bar right under the picture, at least 300 wide (the pen's bar: 470)
         public void Place(double l, double t, double w, double h)
         {
-            Width = Math.Max(w, 300); Left = l; Top = t + h - ArrowH;
+            Width = Math.Max(w, pic.Drawing ? 470 : 300); Left = l; Top = t + h - ArrowH;
         }
     }
 }

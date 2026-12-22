@@ -516,13 +516,15 @@ namespace Poe2Triage
             if (log != null) log.AppendLine("runes: stack of " + stack.Count + " bars x " + stack[0][2] + ".." + stack[0][3] + " y " + stack[0][0] + ".." + stack[stack.Count - 1][1]);
             // 4) each bar: the dark text block at its right end -> best matching reward
             var res = new List<RuneReward>();
-            var rows = new List<Row>(); double[] grid = null;
+            var rows = new List<Row>(); double[] grid = null; bool prevIcons = false;
             foreach (var b in stack)
             {
+                bool aboveIsMine = prevIcons; prevIcons = false;
                 int bh = b[1] - b[0] + 1, yA = b[0] + 2, yB = b[1] - 2, xA = stack.Min(o => o[2]), xB = b[3];
                 var col = new int[xB - xA + 1];
                 for (int x = xA; x <= xB; x++) for (int y = yA; y <= yB; y++) if (lum(x, y) < 80) col[x - xA]++;
-                int xr = col.Length - 1; while (xr >= 0 && col[xr] == 0) xr--;
+                // the bar's own dark right edge is no ink (owner's picture 22 Dec: it made an icons-only line look like it had a name)
+                int xr = col.Length - 4; while (xr >= 0 && col[xr] == 0) xr--;
                 if (xr < 0) continue;
                 // the rune icons on the left -> the book (owner 19 Dec: those pictures never change); not in the book = a new set
                 RowNote note = null; string key = null; string[] booked = null; List<RuneTile> tiles = null;
@@ -530,6 +532,10 @@ namespace Poe2Triage
                 {
                     if (grid == null) { grid = RuneIcons.Grid(lum, W, H, stack, xA, H / 1080.0); if (log != null) log.AppendLine("runes: icon columns x " + grid[0] + " step " + grid[1].ToString("0.0", CultureInfo.InvariantCulture)); }
                     tiles = RuneIcons.Tiles(lum, W, H, b, grid, H / 1080.0, log);
+                    // icons found on the line above belong to this row only when that line was this row's icons-only line
+                    // (owner's picture 22 Dec: a locked "ยังไม่ถูกค้นพบ" row took the row above's icons and became a 2nd 2x Exalted Orb)
+                    if (tiles.Count > 0 && tiles[0].Y + tiles[0].Size < b[0] + 4 && !aboveIsMine)
+                    { if (log != null) log.AppendLine("bar y " + b[0] + " icons above belong to the row before: none here"); tiles = new List<RuneTile>(); }
                     if (Notes != null) { note = new RowNote { Y = b[0], Tiles = tiles }; Notes.Add(note); }
                     if (tiles.Count > 0 && RuneIcons.Glyphs.Count > 0)
                     {
@@ -545,8 +551,9 @@ namespace Poe2Triage
                     }
                 }
                 // the icons' own line of a two-line row (its name is on the bar below): no name here
+                if (log != null && tiles != null && tiles.Count > 0) log.AppendLine("bar y " + b[0] + ".." + b[1] + " ink to x " + (xA + xr) + " bar end " + xB + ", icons end " + (tiles[tiles.Count - 1].X + tiles[tiles.Count - 1].Size));
                 if (tiles != null && tiles.Count > 0 && xA + xr <= tiles[tiles.Count - 1].X + tiles[tiles.Count - 1].Size + 8)
-                { if (log != null) log.AppendLine("bar y " + b[0] + " only icons, the name is on the next bar"); if (note != null) { note.Outcome = "skip"; } continue; }
+                { if (log != null) log.AppendLine("bar y " + b[0] + " only icons, the name is on the next bar"); if (note != null) { note.Outcome = "skip"; } prevIcons = true; continue; }
                 if (booked != null && booked.All(z => z == "-")) { if (log != null) log.AppendLine("bar y " + b[0] + " book: no price (gem / unique), skipped"); continue; }
                 if (booked != null && booked.Length == 1)
                 {
@@ -581,7 +588,7 @@ namespace Poe2Triage
                 if (qm.Success) int.TryParse(qm.Groups[1].Value.Replace('l', '1').Replace('I', '1').Replace('i', '1').Replace('|', '1').Replace('!', '1'), out q);
                 var heard = new HashSet<string>(WordsOf(said).Where(vocab.Contains));
                 // English words heard: only names made of those words (most heard, fewest unheard); none heard: Thai-only names
-                IEnumerable<Cand> pool;
+                IEnumerable<Cand> pool; bool tailUnsure = false;
                 if (heard.Count == 0) pool = cands.Where(c => c.Words.Count == 0);
                 else
                 {
@@ -601,8 +608,12 @@ namespace Poe2Triage
                     if (lastW != null)
                     {
                         bool tail = System.Text.RegularExpressions.Regex.IsMatch(said.Substring(lastW.Index + lastW.Length), @"\S\S");
-                        var same = pool.Where(c => { string t = c.Th.TrimEnd(); return t.Length > 0 && (t[t.Length - 1] >= '\u0E00' && t[t.Length - 1] <= '\u0E7F') == tail; }).ToList();
-                        if (same.Count > 0) pool = same;
+                        var same = pool.Where(c => ThaiEnd(c) == tail).ToList();
+                        // nothing after it, yet the same words also make a name with a Thai end: the English reader sometimes drops the Thai
+                        // word whole (owner's picture 22 Dec: "Orb of Transmutation ไร้ที่ติ" came back as "3x Orb of Transmutation") ->
+                        // the Thai reader decides, below
+                        if (!tail && same.Count > 0 && pool.Any(c => ThaiEnd(c))) tailUnsure = true;
+                        else if (same.Count > 0) pool = same;
                     }
                 }
                 // the book has several rewards for these icons (e.g. one gem at levels 5–18): only those
@@ -613,12 +624,12 @@ namespace Poe2Triage
                 var shortList = pool.Select(c => new { c, k = (1 - Cos(g, c.G)) + WW * Math.Abs(Math.Log(w / (c.W * bh / 38.0 * F))) }).OrderBy(z => z.k).Take(25).ToList();
                 if (shortList.Count == 0) { if (note != null) note.Outcome = "-nomatch"; continue; }
                 System.Threading.Tasks.Task<string> thai = null;
-                if (heard.Count == 0 && Tess.Exe != null)
+                if ((heard.Count == 0 || tailUnsure) && Tess.Exe != null)
                 {
                     int tx0 = Math.Max(0, xA + xl - 8), tx1 = Math.Min(W - 1, xA + xr + 8), by0 = b[0], by1 = b[1];
                     thai = System.Threading.Tasks.Task.Factory.StartNew(() => Tess.Thai(px, stride, tx0, by0, tx1 - tx0 + 1, by1 - by0 + 1));
                 }
-                rows.Add(new Row { B = b, M = m, Bh = bh, W = w, Q = q, Heard = heard.Count, Short = shortList.Select(z => z.c).ToList(), First = shortList[0].c, FirstCost = shortList[0].k, Pool = pool.ToList(), Thai = thai, Note = note, New = key != null && booked == null });
+                rows.Add(new Row { B = b, M = m, Bh = bh, W = w, Q = q, Heard = heard.Count, Short = shortList.Select(z => z.c).ToList(), First = shortList[0].c, FirstCost = shortList[0].k, Pool = pool.ToList(), Thai = thai, Note = note, New = key != null && booked == null, TailUnsure = tailUnsure && thai != null });
             }
             // the page's text scale: rows whose English was read are sure; else every row's first guess (median)
             var sure = rows.Where(r => r.Heard > 0 && r.First != null).ToList(); if (sure.Count == 0) sure = rows.Where(r => r.First != null).ToList();
@@ -645,6 +656,29 @@ namespace Poe2Triage
                 // (or a colon in its first words: "สกิสส: มิเนียน…" with ล misread as ส)
                 if (!string.IsNullOrEmpty(read) && (GemRow.Any(gw => Tess.Norm(read).StartsWith(Tess.Norm(gw), StringComparison.Ordinal)) || read.IndexOf(':') >= 0 && read.IndexOf(':') <= 16))
                 { if (log != null) log.AppendLine("bar y " + b[0] + " thai \"" + read + "\" = a skill gem, skipped"); if (row.Note != null) row.Note.Outcome = "-gem"; continue; }
+                // "มนต์มณีไหลเวียน (เลเวล 20)", "หินสกิลหยาบ (เลเวล 20)": the level off before matching the name, back on the reward after
+                // (owner's picture 22 Dec: with "(เลเวล 20)" on, no name was close and the width guess gave Warding Rune / Fenumus' Rune …)
+                int level = 0;
+                if (!string.IsNullOrEmpty(read))
+                {
+                    var lm = System.Text.RegularExpressions.Regex.Match(read, @"\s*\([^()]{0,12}?(\d{1,2})\s*\)?[\s|!.,'""\]\[]*$");
+                    if (lm.Success && lm.Index > 0 && read.IndexOf('(', lm.Index) >= 0) { level = int.Parse(lm.Groups[1].Value); read = read.Substring(0, lm.Index); }
+                }
+                if (row.TailUnsure)
+                {
+                    // the English name was heard: only its Thai end is in doubt. Thai letters read = the name with that Thai end, else the plain one
+                    string rt = Tess.Norm(read ?? "");
+                    var ends = row.Pool.Where(c => ThaiEnd(c)).GroupBy(c => c.En).Select(gr => gr.OrderBy(c => c.Q == (q > 0 ? q : 1) ? 0 : 1).First())
+                        .Select(c => { string cn = Tess.Norm(c.Th); return new { c, r = cn.Length == 0 ? 1.0 : (double)Tess.Dist(rt, cn) / cn.Length }; }).OrderBy(z => z.r).ToList();
+                    if (log != null) log.AppendLine("bar y " + b[0] + " thai end? \"" + read + "\" -> " + string.Join(", ", ends.Take(3).Select(z => z.c.En + " " + z.r.ToString("0.00", CultureInfo.InvariantCulture))));
+                    if (rt.Length >= 2 && ends.Count > 0 && ends[0].r <= 0.4) { best = ends[0].c; bc = Math.Min(bc, 0.2); byText = true; if (ends.Count > 1 && ends[1].r - ends[0].r < 0.1) alt = ends[1].c.Th; }
+                    else
+                    {
+                        var plain = scored.Where(z => !ThaiEnd(z.Value)).OrderBy(z => z.Key).ToList();
+                        if (plain.Count > 0) { best = plain[0].Value; bc = plain[0].Key; }
+                    }
+                    read = null;
+                }
                 if (!string.IsNullOrEmpty(read))
                 {
                     string rn = Tess.Norm(read);
@@ -670,15 +704,18 @@ namespace Poe2Triage
                 // a close second with another name: say so (the owner checks that one)
                 var second = scored.Where(z => z.Value.En != best.En).OrderBy(z => z.Key).Select(z => (KeyValuePair<double, Cand>?)z).FirstOrDefault();
                 if (!byText) alt = second.HasValue && second.Value.Key - bc < 0.015 ? second.Value.Value.Th : null;
-                res.Add(new RuneReward { En = best.En, Th = best.Th, Q = q > 0 ? q : best.Q, Cost = heard.Count > 0 ? Math.Min(bc, 0.2) : bc, Alt = alt, New = row.New });
-                if (row.Note != null) row.Note.Outcome = (q > 0 ? q : best.Q) + "|" + best.En;
+                string en = best.En, th = best.Th;
+                if (level > 0 && byText && !en.EndsWith(")", StringComparison.Ordinal)) { en += " (Level " + level + ")"; th += " (เลเวล " + level + ")"; }
+                res.Add(new RuneReward { En = en, Th = th, Q = q > 0 ? q : best.Q, Cost = heard.Count > 0 ? Math.Min(bc, 0.2) : bc, Alt = alt, New = row.New });
+                if (row.Note != null) row.Note.Outcome = (q > 0 ? q : best.Q) + "|" + en;
             }
             // a page of other bars (stash tabs, menus) matches badly: need most rows to look like reward names
             if (res.Count == 0 || res.Average(r => r.Cost) > 0.45) { if (log != null) log.AppendLine("runes: text does not match the reward list"); return null; }
             return res;
         }
         static readonly string[] GemRow = { "\u0E2A\u0E01\u0E34\u0E25\u0E40\u0E25\u0E40\u0E27\u0E25", "\u0E2A\u0E01\u0E34\u0E25:", "\u0E2A\u0E01\u0E34\u0E25 :", "\u0E40\u0E2A\u0E23\u0E34\u0E21:", "\u0E40\u0E2A\u0E23\u0E34\u0E21 :" };   // สกิลเลเวล, สกิล:, เสริม:
-        class Row { public int[] B; public bool[,] M; public int Bh, Q, Heard; public double W, FirstCost; public List<Cand> Short, Pool; public Cand First; public System.Threading.Tasks.Task<string> Thai; public RowNote Note; public RuneReward Fixed; public bool New; }
+        static bool ThaiEnd(Cand c) { string t = c.Th.TrimEnd(); return t.Length > 0 && t[t.Length - 1] >= '\u0E00' && t[t.Length - 1] <= '\u0E7F'; }
+        class Row { public int[] B; public bool[,] M; public int Bh, Q, Heard; public double W, FirstCost; public List<Cand> Short, Pool; public Cand First; public System.Threading.Tasks.Task<string> Thai; public RowNote Note; public RuneReward Fixed; public bool New, TailUnsure; }
         public static List<RowNote> Notes;   // set by --runes-book: every row of the next Read is noted here
 
         // our drawing scaled by k, laid over the ink with right ends and middles together; 2 px cells, blurred one cell
