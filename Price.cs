@@ -472,7 +472,7 @@ namespace Poe2Triage
         // the pages (owner 18 Dec): click the title -> 3 buttons
         static readonly string[] PageNames = { "Best Exchange Rate", "Best Selling Rate", "Simplifying Ratios", "Currency Rankings", "Low Trading Volume" };   // Low Trading Volume: owner 22 Dec, 5th   // Simplifying Ratios: owner 19 Dec, 3rd
         int page; string sellId; StackPanel sellBox, rankBox, ratioBox; bool sellCheap;
-        string ratioWant = "divine", ratioHave = "exalted"; int ratioN = 1, ratioM = 1; bool ratioFromHave, useEx; public Action ScanExchange;   // ratioFromHave: the owner typed the right box last (22 Dec) public Action ScanExchange;   // Simplifying Ratios (owner 19 Dec: 1ก Divine, 2ก Exalted)   // sellCheap: the selling table cheapest first (owner 18 Dec menu)      // a set filled in from the game (ชุดรูปอักขระ): the owner's own list waits in saved
+        string ratioWant = "divine", ratioHave = "exalted"; int ratioN = 1, ratioM = 1; bool ratioFromHave; int unit; public Action ScanExchange;   // ratioFromHave: the owner typed the right box last (22 Dec) public Action ScanExchange;   // Simplifying Ratios (owner 19 Dec: 1ก Divine, 2ก Exalted)   // sellCheap: the selling table cheapest first (owner 18 Dec menu)      // a set filled in from the game (ชุดรูปอักขระ): the owner's own list waits in saved
         IntPtr hwnd, prevFg;
         readonly Grid root = new Grid();
         readonly DispatcherTimer topT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -515,8 +515,7 @@ namespace Poe2Triage
             };
             Content = root;
             // every tooltip goes in our own window in front of the strip (18 Dec: WPF's tooltip showed BEHIND the topmost strip)
-            AddHandler(ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler(OnTip));
-            IsVisibleChanged += (s, e) => { if (!IsVisible) HideTip(); };
+            tips = new TipHost(this);
             SourceInitialized += delegate
             {
                 hwnd = new WindowInteropHelper(this).Handle;
@@ -524,7 +523,7 @@ namespace Poe2Triage
             };
             Loaded += delegate { LoadState(); ShowOrb(); };
             SizeChanged += delegate { if (open) { if (up) Top = oy + Orb - ActualHeight; Clamp(); } };
-            topT.Tick += delegate { if (hwnd != IntPtr.Zero) Native.SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); };
+            topT.Tick += delegate { if (hwnd != IntPtr.Zero) Native.SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); TipHost.Raise(); };
             topT.Start();
             saveT.Tick += delegate { saveT.Stop(); SaveState(); };
         }
@@ -562,7 +561,7 @@ namespace Poe2Triage
                     if (d.TryGetValue("rn", out v) && v != null) ratioN = Math.Max(1, Convert.ToInt32(v));
                     if (d.TryGetValue("rm", out v) && v != null) ratioM = Math.Max(1, Convert.ToInt32(v));
                     if (d.TryGetValue("rf", out v) && v is bool) ratioFromHave = (bool)v;
-                    if (d.TryGetValue("unit", out v) && v is string) useEx = (string)v == "ex";
+                    if (d.TryGetValue("unit", out v) && v is string) unit = Math.Max(0, Array.IndexOf(UnitKeys, (string)v));
                     if (d.TryGetValue("sell", out v) && v != null) sellId = Convert.ToString(v);
                     if (d.TryGetValue("sellCheap", out v) && v is bool) sellCheap = (bool)v;
                     if (d.TryGetValue("favs", out v) && v is object[]) foreach (var f in (object[])v) if (f != null) favs.Add(Convert.ToString(f));
@@ -642,11 +641,12 @@ namespace Poe2Triage
                 .Select(n => new RuneReward { En = n, Th = n, Q = 1 }).ToList());
             Pump(() => false, 5000); Render(); Pump(() => false, 300); Save(outBase + "-runes8.png");
             // owner 22 Dec: everything in Ex (the money bag), then back
-            { bool keepU = useEx; int keepP = page; string keepSell = sellId; useEx = !keepU;
+            { int keepU = unit; int keepP = page; string keepSell = sellId;
+              foreach (int tu in new[] { 0, 1, 2 }) { unit = tu; page = 0; Expand(); Pump(() => false, 300); Save(outBase + "-unit-" + UnitKeys[tu] + ".png"); }   // the 3 units (owner 23 Dec); the pages below stay in Chaos
               Expand(); Pump(() => false, 300); Save(outBase + "-unit-strip.png");
               page = 3; Expand(); Pump(() => false, 300); Save(outBase + "-unit-rank.png");
               page = 1; sellId = "iron-rune"; Expand(); FillSell(); Pump(() => false, 300); Save(outBase + "-unit-sell.png");
-              useEx = keepU; page = keepP; sellId = keepSell; page = 0; Expand(); Render(); }
+              page = 4; Expand(); Pump(() => false, 300); Save(outBase + "-unit-low.png"); unit = keepU; page = keepP; sellId = keepSell; page = 0; Expand(); Render(); }
             ClosePick(); capturing = true; KeyLook(); Pump(() => false, 300); SavePop(scanPop, outBase + "-key.png"); capturing = false; KeyLook();
             // the owner's ค้าเงินตรา screen (17 Dec): Iron Rune 1 : 19 Exalted -> "ในเกม" under its price; the real game.json is put back after
             var keepGame = new Dictionary<string, PriceData.GameRate>(px.Game);
@@ -703,7 +703,7 @@ namespace Poe2Triage
         {
             try
             {
-                var o = new Dictionary<string, object> { { "x", Math.Round(ox, 1) }, { "y", Math.Round(oy, 1) }, { "leaguePick", px.Pick }, { "favs", favs.OrderBy(f => f).ToArray() }, { "page", page }, { "sell", sellId }, { "sellCheap", sellCheap }, { "rw", ratioWant }, { "rh", ratioHave }, { "rn", ratioN }, { "rm", ratioM }, { "rf", ratioFromHave }, { "unit", useEx ? "ex" : "div" },
+                var o = new Dictionary<string, object> { { "x", Math.Round(ox, 1) }, { "y", Math.Round(oy, 1) }, { "leaguePick", px.Pick }, { "favs", favs.OrderBy(f => f).ToArray() }, { "page", page }, { "sell", sellId }, { "sellCheap", sellCheap }, { "rw", ratioWant }, { "rh", ratioHave }, { "rn", ratioN }, { "rm", ratioM }, { "rf", ratioFromHave }, { "unit", UnitKeys[unit] },
                     { "slots", (saved ?? slots).Select(s => new Dictionary<string, object> { { "id", s.Id }, { "q", s.Q } }).ToArray() } };
                 File.WriteAllText(stateFile, new JavaScriptSerializer().Serialize(o), new UTF8Encoding(false));
             }
@@ -1002,9 +1002,9 @@ namespace Poe2Triage
             side.Children.Add(min);
             var scanBtn = SqBtn("ปุ่มสแกนไอเทม"); scanBtn.Margin = new Thickness(0, 6, 0, 0); scanBtn.Child = Icon(BarcodeIcon, 12);
             var lgBtn = SqBtn(""); lgBtn.Margin = new Thickness(0, 6, 0, 0); lgBtn.Child = Icon(CompassIcon, 13); leagueBtn = lgBtn;
-            var unitBtn = SqBtn("แสดงราคาเป็น " + UL + " · คลิก = เปลี่ยนเป็น " + (useEx ? "Divine" : "Exalted")); unitBtn.Margin = new Thickness(0, 6, 0, 0);
-            unitBtn.Child = Icon(BagIcon, 14, useEx ? "#FFEFCF6A" : "#FFE2E6EE");
-            unitBtn.MouseLeftButtonUp += (s, e) => { e.Handled = true; useEx = !useEx; SaveSoon(); ClosePops(); Expand(); };
+            var unitBtn = SqBtn("แสดงราคาเป็น " + UL + " · คลิก = เปลี่ยนเป็น " + UnitLong[NextUnit]); unitBtn.Margin = new Thickness(0, 6, 0, 0);
+            unitBtn.Child = Icon(BagIcon, 14, UnitColor[Un]);
+            unitBtn.MouseLeftButtonUp += (s, e) => { e.Handled = true; unit = NextUnit; SaveSoon(); ClosePops(); Expand(); };
             side.Children.Add(scanBtn); side.Children.Add(lgBtn); side.Children.Add(unitBtn);
             // ② the scan key
             keyText = T("", 11.5, "#D6DBE4"); keyText.VerticalAlignment = VerticalAlignment.Center;
@@ -1038,9 +1038,14 @@ namespace Poe2Triage
             Maybe();
         }
         // the unit prices are shown in (owner 22 Dec: Div or Ex everywhere, the money bag in the right column); values stay Divine inside
-        string M(double div) { return PriceData.Div(useEx ? div * px.Ex : div); }
-        string U { get { return useEx ? "Ex" : "Div"; } }
-        string UL { get { return useEx ? "Exalted" : "Divine"; } }
+        // 23 Dec: 3 units, the bag goes Div -> Ex -> Chaos -> Div (Chaos is passed over while its rate is unknown)
+        static readonly string[] UnitKeys = { "div", "ex", "chaos" }, UnitShort = { "Div", "Ex", "Chaos" }, UnitLong = { "Divine", "Exalted", "Chaos" }, UnitColor = { "#FFE2E6EE", "#FFEFCF6A", "#FFF08A3C" };
+        double PerDiv(int u) { return u == 1 ? px.Ex : u == 2 ? px.Chaos : 1; }   // of the unit for 1 Divine
+        int Un { get { return PerDiv(unit) > 0 ? unit : 0; } }
+        int NextUnit { get { int n = (Un + 1) % 3; return PerDiv(n) > 0 ? n : (n + 1) % 3; } }
+        string M(double div) { return PriceData.Div(div * PerDiv(Un)); }
+        string U { get { return UnitShort[Un]; } }
+        string UL { get { return UnitLong[Un]; } }
         // the right column's keys (owner 22 Dec, his picture 2): rounded squares packed close, 4 in the height the 3 round ones took
         Border SqBtn(string tip)
         {
@@ -1118,56 +1123,11 @@ namespace Poe2Triage
                 BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
             }
         }
-        PopWin Pop(UIElement target, UIElement content) { var w = new PopWin(this, target, content); w.AddHandler(ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler(OnTip)); return w; }
+        PopWin Pop(UIElement target, UIElement content) { var w = new PopWin(this, target, content); tips.Attach(w); return w; }
 
-        // ---------- tooltips: a small owned window (always in front of the strip, the mouse goes through it) ----------
-        Window tipWin; Border tipBox; ContentControl tipCc; FrameworkElement tipFor; ToolTip tipFrom; object tipKept;
-        public void OnTip(object sender, ToolTipEventArgs e)
-        {
-            var fe = e.Source as FrameworkElement; if (fe == null) return;
-            e.Handled = true;   // no WPF tooltip
-            HideTip();
-            object c = fe.ToolTip; var t = c as ToolTip;
-            if (tipWin == null)
-            {
-                tipCc = new ContentControl { FontFamily = Look.Ui, FontSize = 12 };
-                tipBox = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = tipCc, Margin = new Thickness(0, 0, 6, 6) };
-                tipBox.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 8, ShadowDepth = 2, Opacity = 0.6 };
-                TextOptions.SetTextFormattingMode(tipBox, TextFormattingMode.Display);
-                tipWin = new Window { WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true, ShowInTaskbar = false, ShowActivated = false,
-                    ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight, Left = -20000, Top = -20000, Content = tipBox, IsHitTestVisible = false };
-                tipWin.SourceInitialized += delegate { var h = new WindowInteropHelper(tipWin).Handle; Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x20 | 0x80 | 0x08000000); };
-            }
-            if (t != null)
-            {
-                tipKept = t.Content; tipFrom = t; t.Content = null;   // an element can have one parent: borrowed, given back on hide
-                tipBox.Background = t.Background ?? B("#FF141518"); tipBox.BorderBrush = t.BorderBrush ?? B("#FF5A4A32"); tipBox.Padding = t.Padding; tipCc.Foreground = t.Foreground ?? B("#FFF3E9DC");
-                tipCc.Content = tipKept is string ? new TextBlock { Text = (string)tipKept, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 } : tipKept;
-            }
-            else
-            {
-                tipBox.Background = B("#FF141518"); tipBox.BorderBrush = B("#FF3A3F4A"); tipBox.Padding = new Thickness(8, 4, 8, 5); tipCc.Foreground = B("#FFF3E9DC");
-                tipCc.Content = c is string ? new TextBlock { Text = (string)c, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 } : c;
-            }
-            var w = Window.GetWindow(fe) ?? this;
-            if (tipWin.Owner == null && IsVisible) tipWin.Owner = this;
-            tipWin.Opacity = 0; tipWin.Show(); tipWin.UpdateLayout();
-            var m = Mouse.GetPosition(w); double x = w.Left + m.X + 12, y = w.Top + m.Y + 22;
-            var wa = SystemParameters.WorkArea;
-            if (y + tipWin.ActualHeight > wa.Bottom) y = w.Top + m.Y - 8 - tipWin.ActualHeight;   // no room below: above the mouse
-            x = Math.Max(wa.Left, Math.Min(x, wa.Right - tipWin.ActualWidth));
-            tipWin.Left = x; tipWin.Top = Math.Max(wa.Top, y);
-            tipWin.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(100)));
-            tipFor = fe; fe.MouseLeave += TipLeave; fe.PreviewMouseDown += TipLeave;
-        }
-        void TipLeave(object s, EventArgs e) { HideTip(); }
-        public void HideTip()
-        {
-            if (tipFor != null) { tipFor.MouseLeave -= TipLeave; tipFor.PreviewMouseDown -= TipLeave; tipFor = null; }
-            if (tipWin != null && tipWin.IsVisible) tipWin.Hide();
-            if (tipCc != null) tipCc.Content = null;
-            if (tipFrom != null) { if (tipFrom.Content == null) tipFrom.Content = tipKept; tipFrom = null; tipKept = null; }
-        }
+        // ---------- tooltips: TipHost (end of this file), one for the strip and its popups ----------
+        TipHost tips;
+        public void HideTip() { if (tips != null) tips.Hide(); }
         void TogglePop(PopWin p)
         {
             bool on = !p.IsVisible; ClosePops(); if (!on) return;
@@ -1291,7 +1251,7 @@ namespace Poe2Triage
             else
             {
                 var c = CultureInfo.InvariantCulture;
-                t = "ณ " + (px.At.Date == DateTime.Today ? px.At.ToString("HH:mm", c) : px.At.ToString("d/M HH:mm", c)) + (useEx ? " · ราคาเป็น Ex · 1 Div = " : " · 1 Divine = ") + PriceData.Fmt(px.Ex) + " Ex"
+                t = "ณ " + (px.At.Date == DateTime.Today ? px.At.ToString("HH:mm", c) : px.At.ToString("d/M HH:mm", c)) + (Un == 0 ? " · 1 Divine = " + PriceData.Fmt(px.Ex) + " Ex" : " · " + U + " · 1 Div = " + PriceData.Fmt(PerDiv(Un)))
                     + (px.Busy ? " · กำลังอัปเดต…" : px.Err ? " · บางหมวดโหลดไม่ได้" : "");
             }
             status.Text = t;
@@ -1445,7 +1405,7 @@ namespace Poe2Triage
                     }
                     else e.Sub.Visibility = Visibility.Collapsed;
                     var l2 = "ชิ้นละ " + M(one) + " " + UL; if (qn > 1) l2 += " · " + qn + " ชิ้น = " + M(val[k]) + " " + UL;
-                    l2 += useEx ? " (≈ " + PriceData.Div(val[k]) + " Div)" : " (≈ " + PriceData.Fmt(val[k] * px.Ex) + " Ex)";
+                    l2 += Un != 0 ? " (≈ " + PriceData.Div(val[k]) + " Div)" : " (≈ " + PriceData.Fmt(val[k] * px.Ex) + " Ex)";
                     tp.Children.Add(T(l2, 12.5, "#F3E9DC"));
                     if (gr != null) tp.Children.Add(T("ราคาจากหน้าค้าเงินตราในเกม " + gr.At.ToString("HH:mm") + " (อัตรา " + gr.Rate + " กับ " + gr.Have + ") · poe.ninja ว่า " + M(e.It.V) + " " + UL + " · ใช้ราคาในเกม " + PriceData.GameHours + " ชม.", 12, "#D9C38A"));
                     if (!double.IsNaN(e.It.Chg)) tp.Children.Add(T("poe.ninja 7 วัน: " + (e.It.Chg >= 0 ? "ขึ้น " : "ลง ") + PriceData.Fmt(Math.Abs(e.It.Chg)) + "%", 12, e.It.Chg >= 0 ? "#7BD88F" : "#E8787A"));
@@ -1903,6 +1863,105 @@ namespace Poe2Triage
                 var id = it.Id; r.MouseLeftButtonUp += delegate { Choose(id); };
                 list.Children.Add(r);
             }
+        }
+    }
+
+    // Tooltips of every window of ours (23 Dec: also the picture bar and the MOD settings). WPF's own tooltip has no owner window, so it
+    // falls BEHIND as soon as its window or the strip (every 2 s) is raised. This one is a small window owned by the window it
+    // belongs to, raised again with the strip; the mouse goes through it.
+    class TipHost
+    {
+        static TipHost cur; public static bool TestOff;   // TestOff: stays off the screen (--test-tips)
+        readonly Window host; Window win; Border box; ContentControl cc; FrameworkElement on; ToolTip from; object kept;
+        public TipHost(Window host)
+        {
+            this.host = host; Attach(host);
+            host.IsVisibleChanged += delegate { if (!host.IsVisible) Hide(); };
+            host.Closed += delegate { Hide(); };
+        }
+        public void Attach(Window w) { w.AddHandler(ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler(Opening)); }
+        public IntPtr Handle { get { return win == null ? IntPtr.Zero : new WindowInteropHelper(win).Handle; } }
+        // NOSIZE | NOMOVE | NOACTIVATE | NOOWNERZORDER: the tooltip alone goes to the front
+        public static void Raise() { if (cur != null && cur.win != null && cur.win.IsVisible) Native.SetWindowPos(cur.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200); }
+        void Opening(object sender, ToolTipEventArgs e)
+        {
+            var fe = e.Source as FrameworkElement; if (fe == null) return;
+            e.Handled = true;   // no WPF tooltip
+            Show(fe);
+        }
+        public void Show(FrameworkElement fe)
+        {
+            if (cur != null && cur != this) cur.Hide();
+            Hide();
+            object c = fe.ToolTip; var t = c as ToolTip; if (c == null || !host.IsVisible) return;
+            if (win == null)
+            {
+                cc = new ContentControl { FontFamily = Look.Ui, FontSize = 12 };
+                box = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Child = cc, Margin = new Thickness(0, 0, 6, 6) };
+                box.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 8, ShadowDepth = 2, Opacity = 0.6 };
+                TextOptions.SetTextFormattingMode(box, TextFormattingMode.Display);
+                win = new Window { WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true, ShowInTaskbar = false, ShowActivated = false,
+                    ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight, Left = -20000, Top = -20000, Content = box, IsHitTestVisible = false, Owner = host };
+                win.SourceInitialized += delegate { var h = Handle; Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x20 | 0x80 | 0x08000000); };
+            }
+            if (t != null)
+            {
+                kept = t.Content; from = t; t.Content = null;   // an element can have one parent: borrowed, given back on hide
+                box.Background = t.Background ?? Look.B("#FF141518"); box.BorderBrush = t.BorderBrush ?? Look.B("#FF5A4A32"); box.Padding = t.Padding; cc.Foreground = t.Foreground ?? Look.B("#FFF3E9DC");
+                cc.Content = Body(kept);
+            }
+            else
+            {
+                box.Background = Look.B("#FF141518"); box.BorderBrush = Look.B("#FF3A3F4A"); box.Padding = new Thickness(8, 4, 8, 5); cc.Foreground = Look.B("#FFF3E9DC");
+                cc.Content = Body(c);
+            }
+            var w = Window.GetWindow(fe) ?? host;
+            win.Opacity = 0; win.Show(); win.UpdateLayout();
+            var m = Mouse.GetPosition(w); double x = w.Left + m.X + 12, y = w.Top + m.Y + 22;
+            var wa = Area(w);
+            if (y + win.ActualHeight > wa.Bottom) y = w.Top + m.Y - 8 - win.ActualHeight;   // no room below: above the mouse
+            x = Math.Max(wa.Left, Math.Min(x, wa.Right - win.ActualWidth));
+            if (!TestOff) { win.Left = x; win.Top = Math.Max(wa.Top, y); }
+            win.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(100)));
+            on = fe; fe.MouseLeave += Leave; fe.PreviewMouseDown += Leave;
+            cur = this; Raise();
+        }
+        static object Body(object c) { return c is string ? new TextBlock { Text = (string)c, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 } : c; }
+        // the work area of the screen the mouse is on (a picture may float on the second screen)
+        static Rect Area(Window w)
+        {
+            try
+            {
+                var src = PresentationSource.FromVisual(w); double k = src.CompositionTarget.TransformToDevice.M11;
+                var a = System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
+                return new Rect(a.X / k, a.Y / k, a.Width / k, a.Height / k);
+            }
+            catch { return SystemParameters.WorkArea; }
+        }
+        void Leave(object s, EventArgs e) { Hide(); }
+        public void Hide()
+        {
+            if (on != null) { on.MouseLeave -= Leave; on.PreviewMouseDown -= Leave; on = null; }
+            if (win != null && win.IsVisible) win.Hide();
+            if (cc != null) cc.Content = null;
+            if (from != null) { if (from.Content == null) from.Content = kept; from = null; kept = null; }
+            if (cur == this) cur = null;
+        }
+        // --test-tips <out.txt>: the z-order, everything off the screen
+        static bool Above(IntPtr a, IntPtr b) { for (var h = GetWindow(a, 2); h != IntPtr.Zero; h = GetWindow(h, 2)) if (h == b) return true; return false; }
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        static Window Off(UIElement c) { var w = new Window { WindowStyle = WindowStyle.None, AllowsTransparency = true, Topmost = true, ShowInTaskbar = false, ShowActivated = false, Left = -20000, Top = -20000, Width = 60, Height = 60, Content = c }; w.Show(); return w; }
+        public static string Test()
+        {
+            TestOff = true; var sb = new StringBuilder(); var el = new Border { ToolTip = "ทดสอบ" };
+            Window a = Off(el), strip = Off(new Border()); IntPtr ha = new WindowInteropHelper(a).Handle, hs = new WindowInteropHelper(strip).Handle; var tip = new TipHost(a);
+            Action<string> say = n => sb.AppendLine((Above(tip.Handle, ha) && Above(tip.Handle, hs) ? "ok   " : "FAIL ") + n);
+            tip.Show(el); say("shown");
+            Native.SetWindowPos(ha, new IntPtr(-1), 0, 0, 0, 0, 0x13); say("its window raised");
+            Native.SetWindowPos(hs, new IntPtr(-1), 0, 0, 0, 0, 0x13); Raise(); say("strip tick");
+            tip.Hide(); Native.SetWindowPos(hs, new IntPtr(-1), 0, 0, 0, 0, 0x13); tip.Show(el); say("shown again after a strip tick");
+            tip.Hide(); sb.AppendLine((cur == null && !tip.win.IsVisible ? "ok   " : "FAIL ") + "hidden");
+            a.Close(); strip.Close(); return sb.ToString();
         }
     }
 }

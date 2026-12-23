@@ -513,7 +513,7 @@ namespace Poe2Triage
 
         public PicBar(PicWin pic)
         {
-            this.pic = pic;
+            this.pic = pic; new TipHost(this);   // our tooltips: WPF's fell behind (23 Dec)
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             ResizeMode = ResizeMode.NoResize; SizeToContent = SizeToContent.Height; UseLayoutRounding = true;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);

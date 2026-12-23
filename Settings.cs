@@ -101,7 +101,7 @@ namespace Poe2Triage
 
         public ModSettings(string root, Action changed)
         {
-            this.root = root; this.changed = changed;
+            this.root = root; this.changed = changed; new TipHost(this);   // our tooltips: WPF's fell behind (23 Dec)
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true;
             ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize; SizeToContent = SizeToContent.WidthAndHeight; UseLayoutRounding = true;
             Title = "ตั้งค่าคะแนน MOD";

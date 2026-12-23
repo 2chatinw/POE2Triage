@@ -257,6 +257,7 @@ namespace Poe2Triage
             if (args.Length >= 3 && args[0] == "--test-trade") return TestTrade(args[1], args[2], args.Length >= 4 ? args[3] : null);
             if (args.Length >= 3 && args[0] == "--runes-book") return RunesBook(args[1], args[2], args.Length > 3 ? args[3] : null);
             if (args.Length >= 2 && args[0] == "--test-runes") return TestRunes(args[1], args.Length > 2 ? args[2] : null, args.Length > 4 ? new SD.Point(int.Parse(args[3]), int.Parse(args[4])) : (SD.Point?)null);
+            if (args.Length >= 2 && args[0] == "--test-tips") { new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; File.WriteAllText(args[1], TipHost.Test(), new UTF8Encoding(true)); return 0; }
             if (args.Length >= 2 && args[0] == "--test-price") { new Application(); new Floater(new PriceData(d), System.IO.Path.Combine(d, "price-test.json"), () => { }).Snap(args[1]); return 0; }
             if (args.Length >= 3 && args[0] == "--test-loader") return TestLoader(args[1], args[2]);
             if (args.Length >= 2 && args[0] == "--test-ripple") return TestRipple(args[1]);

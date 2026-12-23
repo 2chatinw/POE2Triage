@@ -1,7 +1,7 @@
 # POE2Triage — ตัวคัดไอเทม Path of Exile 2 (เกมภาษาไทย)
 
 ชี้ไอเทมในเกมแล้วกดปุ่ม → แถบผลขึ้นข้างหน้าต่างไอเทม: **PRICELESS** (ขาย vendor) / **CHECK** (ควรเช็คราคา) / **VALUABLE** (น่าแพง) / **CRAFT** (เก็บไว้คราฟ) ตามคะแนน MOD
-มีแถบอัตราแลกเปลี่ยน 5 หน้า (Best Exchange Rate / Best Selling Rate / Simplifying Ratios / Currency Rankings / Low Trading Volume, ราคาจาก poe.ninja และเว็บตลาดทางการ, สลับหน่วย Div ⇄ Ex ได้), อ่านหน้า "ชุดรูปอักขระ" และ "ค้าเงินตรา" จากจอ, แคปจอ/ภาพลอย (ครอบ, ปากกา, ย้อนกลับ/ทำซ้ำ)
+มีแถบอัตราแลกเปลี่ยน 5 หน้า (Best Exchange Rate / Best Selling Rate / Simplifying Ratios / Currency Rankings / Low Trading Volume, ราคาจาก poe.ninja และเว็บตลาดทางการ, สลับหน่วย Div / Ex / Chaos ได้), อ่านหน้า "ชุดรูปอักขระ" และ "ค้าเงินตรา" จากจอ, แคปจอ/ภาพลอย (ครอบ, ปากกา, ย้อนกลับ/ทำซ้ำ)
 
 ## ใช้งาน (ไม่ต้องแก้โค้ด)
 โหลด `POE2Triage.exe` จากหน้า **Releases** (ด้านขวาของหน้านี้) → ดับเบิลคลิกเปิดได้เลย (ไฟล์เดียว แตกตัวเองตอนเปิดครั้งแรก)
