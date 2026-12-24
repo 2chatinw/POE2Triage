@@ -244,6 +244,33 @@ namespace Poe2Triage
         // so a read set still shows them (17 Dec) · cache\price\static.json, fetched again after 7 days
         public Dictionary<string, PxItem> Extra = new Dictionary<string, PxItem>();
         public PxItem Any(string id) { PxItem it; return string.IsNullOrEmpty(id) ? null : Items.TryGetValue(id, out it) ? it : Extra.TryGetValue(id, out it) ? it : null; }
+        // a copied item -> what Ange's currency exchange trades it as, by its exact name (Thai or English); null = gear and everything else (24 Dec)
+        // qty = the pile's size ("…: 7/20"). Rare / Magic / Unique things are never looked up: they keep the MOD score.
+        static readonly System.Text.RegularExpressions.Regex GearRarity = new System.Text.RegularExpressions.Regex("unique|rare|magic|ยูนิค|ยูนีค|แรร์|เมจิก", System.Text.RegularExpressions.RegexOptions.IgnoreCase),
+            PileRe = new System.Text.RegularExpressions.Regex(@"^[^(]*:\s*([\d,.]+)\s*/\s*[\d,.]+\s*$");
+        static string Key(string s) { return new string((s ?? "").Replace("\u0E4D\u0E32", "\u0E33").Where(c => !char.IsWhiteSpace(c) && c != '\uFEFF').ToArray()).ToLowerInvariant(); }
+        public PxItem FromCopy(string text, out int qty)
+        {
+            qty = 1;
+            var secs = System.Text.RegularExpressions.Regex.Split((text ?? "").Replace("\r", ""), @"\n-{4,}[ \t]*(?:\n|$)");
+            var head = secs[0].Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+            int ri = head.FindIndex(l => l.StartsWith("Rarity:", StringComparison.Ordinal) || l.StartsWith("ความหายาก:", StringComparison.Ordinal));
+            if (ri < 0 || ri + 1 >= head.Count || GearRarity.IsMatch(head[ri].Substring(head[ri].IndexOf(':') + 1))) return null;
+            string name = Key(head[head.Count - 1]);
+            PxItem hit = null;
+            foreach (var set in new[] { Items, Extra })
+            {
+                hit = set.Values.FirstOrDefault(it => it.Cat != "Waystones" && (Key(it.Name) == name || Key(Th(it)) == name));
+                if (hit != null) break;
+            }
+            if (hit != null && secs.Length > 1)
+                foreach (var l in secs[1].Split('\n'))
+                {
+                    var m = PileRe.Match(l.Trim()); int n;
+                    if (m.Success && int.TryParse(m.Groups[1].Value.Replace(",", "").Replace(".", ""), out n) && n > 0) { qty = n; break; }
+                }
+            return hit;
+        }
         public void LoadExtra(bool fetch)
         {
             var f = System.IO.Path.Combine(dir, "static.json");
@@ -458,9 +485,9 @@ namespace Poe2Triage
         }
     }
 
-    class Floater : Window
+    partial class Floater : Window   // the orb, its menu and the Elemental Calculator: OrbMenu.cs
     {
-        const double Orb = 44, Pad = 0;    // Pad: room above the orb (0 since 18 Dec: gear bottom-left, cross bottom-right)
+        const double Orb = 44;
         readonly PriceData px;
         readonly string stateFile;
         readonly Action quit;
@@ -479,7 +506,6 @@ namespace Poe2Triage
         readonly DispatcherTimer saveT = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
 
         // collapsed parts
-        Border orbBox, power, gear, capBtn, confirm; Image orbImg; UIElement closeAsk;
         public Action OpenSettings;
         // strip parts
         // the scan key (one key: item check + the runes page), set from the strip's bottom row (17 Dec)
@@ -521,7 +547,7 @@ namespace Poe2Triage
                 hwnd = new WindowInteropHelper(this).Handle;
                 NoActivate(true);
             };
-            Loaded += delegate { LoadState(); ShowOrb(); };
+            Loaded += delegate { if (TestOff) return; LoadState(); ShowOrb(); };   // a test has already put it off the screen
             SizeChanged += delegate { if (open) { if (up) Top = oy + Orb - ActualHeight; Clamp(); } };
             topT.Tick += delegate { if (hwnd != IntPtr.Zero) Native.SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); TipHost.Raise(); };
             topT.Start();
@@ -543,7 +569,7 @@ namespace Poe2Triage
         }
 
         // ---------- remembered state: price.json ----------
-        void LoadState()
+        internal void LoadState()
         {
             try
             {
@@ -564,6 +590,7 @@ namespace Poe2Triage
                     if (d.TryGetValue("unit", out v) && v is string) unit = Math.Max(0, Array.IndexOf(UnitKeys, (string)v));
                     if (d.TryGetValue("sell", out v) && v != null) sellId = Convert.ToString(v);
                     if (d.TryGetValue("sellCheap", out v) && v is bool) sellCheap = (bool)v;
+                    LoadCalc(d); LoadTimer(d);
                     if (d.TryGetValue("favs", out v) && v is object[]) foreach (var f in (object[])v) if (f != null) favs.Add(Convert.ToString(f));
                     if (d.TryGetValue("slots", out v) && v is object[])
                         slots = ((object[])v).OfType<Dictionary<string, object>>().Select(s => new PxSlot { Id = s.ContainsKey("id") ? Convert.ToString(s["id"]) : "", Q = s.ContainsKey("q") ? Math.Max(1, Convert.ToInt32(s["q"])) : 1 }).ToList();
@@ -599,9 +626,6 @@ namespace Poe2Triage
             LoadState(); px.Load();
             if (px.Items.Count == 0 || px.Items.Values.All(i => double.IsNaN(i.Chg)) || px.Items.Values.All(i => string.IsNullOrEmpty(i.Dt))) { bool done = false; px.Refresh(Dispatcher, () => done = true); Pump(() => done, 40000); }
             ShowOrb(); Save(outBase + "-orb.png");
-            orbBox.Opacity = 1; ShowBtns(true, true); Save(outBase + "-orbhover.png");
-            ShowBtns(false); Pump(() => false, 400); Save(outBase + "-orbout.png"); ShowBtns(true); Pump(() => false, 90); Save(outBase + "-orbmid.png"); Pump(() => false, 400); Save(outBase + "-orbin.png");
-            confirm.Visibility = Visibility.Visible; Save(outBase + "-confirm.png");
             Expand(); Pump(() => false, 6000); Render(); Pump(() => false, 300); Save(outBase + "-strip.png"); if (els.Count > 0) { els[els.Count - 1].X.Visibility = Visibility.Visible; els[els.Count - 1].Badge.Visibility = Visibility.Visible; Save(outBase + "-hover.png"); els[els.Count - 1].X.Visibility = Visibility.Collapsed; }
             if (px.Leagues.Count < 2) px.Leagues = new List<string> { "Conquerors of Wraeclast", "HC Conquerors of Wraeclast", "Standard", "Hardcore", "Early Access", "HC Early Access" };   // the real list, for the picture
             { var keepS = slots; slots = new[] { "transmute", "greater-orb-of-transmutation", "perfect-orb-of-transmutation", "regal", "greater-regal-orb", "perfect-regal-orb", "greater-jewellers-orb" }.Select(id => new PxSlot { Id = id }).ToList();
@@ -703,7 +727,7 @@ namespace Poe2Triage
         {
             try
             {
-                var o = new Dictionary<string, object> { { "x", Math.Round(ox, 1) }, { "y", Math.Round(oy, 1) }, { "leaguePick", px.Pick }, { "favs", favs.OrderBy(f => f).ToArray() }, { "page", page }, { "sell", sellId }, { "sellCheap", sellCheap }, { "rw", ratioWant }, { "rh", ratioHave }, { "rn", ratioN }, { "rm", ratioM }, { "rf", ratioFromHave }, { "unit", UnitKeys[unit] },
+                var o = new Dictionary<string, object> { { "x", Math.Round(ox, 1) }, { "y", Math.Round(oy, 1) }, { "leaguePick", px.Pick }, { "favs", favs.OrderBy(f => f).ToArray() }, { "page", page }, { "sell", sellId }, { "sellCheap", sellCheap }, { "rw", ratioWant }, { "rh", ratioHave }, { "rn", ratioN }, { "rm", ratioM }, { "rf", ratioFromHave }, { "unit", UnitKeys[unit] }, { "res", resNow }, { "resGoal", resGoal }, { "timerDown", timeDown }, { "timerMin", countDown.Goal / 60 },
                     { "slots", (saved ?? slots).Select(s => new Dictionary<string, object> { { "id", s.Id }, { "q", s.Q } }).ToArray() } };
                 File.WriteAllText(stateFile, new JavaScriptSerializer().Serialize(o), new UTF8Encoding(false));
             }
@@ -713,7 +737,8 @@ namespace Poe2Triage
         void Clamp()
         {
             var wa = SystemParameters.VirtualScreenWidth > 0 ? new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight) : SystemParameters.WorkArea;
-            if (ActualWidth <= 0) return;
+            if (!open) wa.Inflate(RingPad - 1, RingPad - 1);   // the fire round the orb may hang over the edge
+            if (ActualWidth <= 0 || TestOff) return;
             if (Left + ActualWidth > wa.Right) Left = Math.Max(wa.Left, wa.Right - ActualWidth);
             if (Top + ActualHeight > wa.Bottom) Top = Math.Max(wa.Top, wa.Bottom - ActualHeight);
             if (Left < wa.Left) Left = wa.Left; if (Top < wa.Top) Top = wa.Top;
@@ -739,7 +764,7 @@ namespace Poe2Triage
             {
                 if (!down) return;
                 down = false; h.ReleaseMouseCapture(); e.Handled = true;
-                if (moved) { Clamp(); ox = Left; oy = open ? (up ? Top + ActualHeight - Orb : Top) : Top + Pad; SaveSoon(); }
+                if (moved) { Clamp(); ox = Left; oy = open ? (up ? Top + ActualHeight - Orb : Top) : Top + RingPad; if (!open) ox += RingPad - 3; SaveSoon(); }
                 else if (click != null) click();
             };
         }
@@ -751,174 +776,30 @@ namespace Poe2Triage
             return new Point(p.X / d, p.Y / d);
         }
 
-        // ---------- the orb ----------
-        void ShowOrb()
-        {
-            open = false; root.Children.Clear();
-            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-            var g = new Grid { Width = Orb + 6, Height = Orb + 20 + Pad, Background = B("#01000000") };   // +11 below for the picture button (18 Dec)   // a hair of colour: the whole square takes the mouse
-            orbBox = new Border { Width = Orb, Height = Orb, CornerRadius = new CornerRadius(Orb / 2), Background = B("#FF101114"), BorderBrush = B("#FF5A4A30"), BorderThickness = new Thickness(1.5),
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, Pad, 0, 0), Opacity = 0.55, Cursor = Cursors.Hand, ToolTip = "อัตราแลกเปลี่ยน · ลากย้ายได้" };
-            orbBox.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Opacity = 0.7 };
-            orbImg = new Image { Source = VaalImage(), Width = Orb * 0.78, Height = Orb * 0.78 };
-            RenderOptions.SetBitmapScalingMode(orbImg, BitmapScalingMode.HighQuality);
-            orbBox.Child = orbImg;
-            g.Children.Add(orbBox);
-            power = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = B("#FFB33A3A"), BorderBrush = B("#FF101114"), BorderThickness = new Thickness(1.5),
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 11), Visibility = Visibility.Hidden, Cursor = Cursors.Hand, ToolTip = "ปิดโปรแกรม" };
-            power.Child = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L6,6 M6,0 L0,6"), Stroke = Brushes.White, StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };   // a cross, bottom-right (owner 18 Dec)
-            power.MouseLeftButtonUp += (s, e) => { e.Handled = true; ShowConfirm(); };
-            power.MouseLeftButtonDown += (s, e) => e.Handled = true;
-            g.Children.Add(power);
-            gear = GearBtn(); gear.Margin = new Thickness(0, 0, 0, 11); g.Children.Add(gear); capBtn = CapBtn(); g.Children.Add(capBtn); btnsOn = false;
-            // the gear and the cross come out on a right click (owner 18 Dec), and go when the mouse leaves
-            g.MouseEnter += delegate { orbBox.Opacity = 1; };
-            g.MouseLeave += delegate { if (confirm == null || confirm.Visibility != Visibility.Visible) { orbBox.Opacity = 0.55; ShowBtns(false); } };
-            g.MouseRightButtonUp += (s, e) => { e.Handled = true; if (confirm.Visibility != Visibility.Visible) ShowBtns(!btnsOn); };
-            Draggable(orbBox, Expand);
-            row.Children.Add(g);
-            confirm = new Border { Background = B("#F216171B"), BorderBrush = B("#FF5A2A2A"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 8),
-                Margin = new Thickness(8, 2 + Pad, 0, 0), VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
-            var cs = new StackPanel();
-            cs.Children.Add(T("ปิดโปรแกรม POE2Triage?", 12.5, "#FFFFFF"));
-            var bs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-            bs.Children.Add(Btn("ปิดเลย", "#FFB33A3A", "#FFFFFF", () => quit()));
-            var no = Btn("ไม่ปิด", "#FF262A33", "#DDDDDD", HideConfirm); no.Margin = new Thickness(6, 0, 0, 0); bs.Children.Add(no);
-            cs.Children.Add(bs); confirm.Child = cs; closeAsk = cs;
-            row.Children.Add(confirm);
-            root.Children.Add(row);
-            Left = ox; Top = oy - Pad;
-        }
-        // the settings button, bottom-left (owner 18 Dec; the cross is bottom-right), bright-muted colour
-        Border GearBtn()
-        {
-            var b = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = B("#FF1E222B"), BorderBrush = B("#FF4A4F5A"), BorderThickness = new Thickness(1),
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Hidden, Cursor = Cursors.Hand, ToolTip = "ตั้งค่าคะแนน MOD" };
-            // a plain gear (owner 18 Dec: the gear with arrows looked odd) = Windows' own Settings symbol
-            var ic = new TextBlock { Text = "\uE713", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 11, Width = 11, Height = 11, LineHeight = 11, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, TextAlignment = TextAlignment.Center,
-                Foreground = B("#FFD6CFC2"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new Point(0.5, 0.5) };
-            var turn = new RotateTransform(); ic.RenderTransform = turn; b.Child = ic;
-            // slow turn while the mouse is on it (owner 18 Dec): one round in 4 s, stops where it is
-            b.MouseEnter += delegate { var a = turn.Angle % 360; turn.BeginAnimation(RotateTransform.AngleProperty, new System.Windows.Media.Animation.DoubleAnimation(a, a + 360, new Duration(TimeSpan.FromSeconds(4))) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever }); };
-            b.MouseLeave += delegate { var a = turn.Angle; turn.BeginAnimation(RotateTransform.AngleProperty, null); turn.Angle = a; };
-            b.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Look.C("#FFD6CFC2"), BlurRadius = 7, ShadowDepth = 0, Opacity = 0.35 };
-            b.MouseEnter += (s, e) => b.Background = B("#FF2A2F3A"); b.MouseLeave += (s, e) => b.Background = B("#FF1E222B");
-            b.MouseLeftButtonDown += (s, e) => e.Handled = true;
-            b.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (OpenSettings != null) OpenSettings(); };
-            return b;
-        }
-        // the picture button, bottom centre under the orb (owner 18 Dec, their icon: four corner brackets round a picture)
-        Border CapBtn()
-        {
-            var b = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = B("#FF1E222B"), BorderBrush = B("#FF4A4F5A"), BorderThickness = new Thickness(1),
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Visibility = Visibility.Hidden, Cursor = Cursors.Hand, ToolTip = "แคปหน้าจอ / วางภาพ" };
-            var ink = B("#FFD6CFC2");
-            var c = new Canvas { Width = 24, Height = 24 };
-            c.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("M4,9 V7 A3,3 0 0 1 7,4 H9 M15,4 H17 A3,3 0 0 1 20,7 V9 M20,15 V17 A3,3 0 0 1 17,20 H15 M9,20 H7 A3,3 0 0 1 4,17 V15"), Stroke = ink, StrokeThickness = 2.2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
-            c.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("F0 M9.8,8 H14.2 A1.8,1.8 0 0 1 16,9.8 V14.2 A1.8,1.8 0 0 1 14.2,16 H9.8 A1.8,1.8 0 0 1 8,14.2 V9.8 A1.8,1.8 0 0 1 9.8,8 Z M9.3,14.6 L11.3,12.3 L12.4,13.4 L13.8,11.6 L14.8,12.9 V14.6 Z"), Fill = ink });
-            b.Child = new Viewbox { Width = 13, Height = 13, Child = c, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            b.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Look.C("#FFD6CFC2"), BlurRadius = 7, ShadowDepth = 0, Opacity = 0.35 };
-            b.MouseEnter += (s, e) => b.Background = B("#FF2A2F3A"); b.MouseLeave += (s, e) => b.Background = B("#FF1E222B");
-            b.MouseLeftButtonDown += (s, e) => e.Handled = true;
-            b.MouseLeftButtonUp += (s, e) => { e.Handled = true; if (confirm.Visibility == Visibility.Visible && confirm.Child != closeAsk) HideConfirm(); else ShowCapMenu(); };
-            return b;
-        }
-        // pop in: fade + grow from 60% with a small overshoot, the gear first then the cross; out: fade + shrink, then hidden
-        bool btnsOn;
-        void ShowBtns(bool on, bool instant = false)
-        {
-            if (gear == null) return;
-            btnsOn = on; int k = 0;
-            foreach (var b in new[] { gear, capBtn, power })
-            {
-                var st = b.RenderTransform as ScaleTransform;
-                if (st == null) { st = new ScaleTransform(0.6, 0.6); b.RenderTransform = st; b.RenderTransformOrigin = new Point(0.5, 0.5); b.Opacity = 0; }
-                if (instant) { b.BeginAnimation(OpacityProperty, null); st.BeginAnimation(ScaleTransform.ScaleXProperty, null); st.BeginAnimation(ScaleTransform.ScaleYProperty, null); b.Opacity = on ? 1 : 0; st.ScaleX = st.ScaleY = on ? 1 : 0.6; b.Visibility = on ? Visibility.Visible : Visibility.Hidden; continue; }
-                var delay = TimeSpan.FromMilliseconds(on ? 50 * k++ : 0);
-                var dur = TimeSpan.FromMilliseconds(on ? 220 : 130);
-                var fade = new System.Windows.Media.Animation.DoubleAnimation(on ? 1 : 0, dur) { BeginTime = delay };
-                System.Windows.Media.Animation.IEasingFunction ease = on ? (System.Windows.Media.Animation.IEasingFunction)new System.Windows.Media.Animation.BackEase { Amplitude = 0.45, EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } : new System.Windows.Media.Animation.QuadraticEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseIn };
-                var grow = new System.Windows.Media.Animation.DoubleAnimation(on ? 1 : 0.6, dur) { BeginTime = delay, EasingFunction = ease };
-                var bb = b;
-                if (on) bb.Visibility = Visibility.Visible;
-                else fade.Completed += delegate { if (!btnsOn) bb.Visibility = Visibility.Hidden; };
-                bb.BeginAnimation(OpacityProperty, fade);
-                st.BeginAnimation(ScaleTransform.ScaleXProperty, grow); st.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
-            }
-        }
-        // the question opens on the side with room (orb on the right half of the screen = to its left), the orb stays put
-        void ShowConfirm() { confirm.Child = closeAsk; confirm.BorderBrush = B("#FF5A2A2A"); ShowSide(); }
-        // the picture button's two choices (18 Dec): capture part of the screen / the picture copied to the clipboard
-        void ShowCapMenu()
-        {
-            var sp = new StackPanel();
-            Func<string, string, Action, Border> item = (icon, text, act) =>
-            {
-                var b = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4, 12, 5), Cursor = Cursors.Hand, Background = B("#01000000") };
-                var r = new StackPanel { Orientation = Orientation.Horizontal };
-                var ic = T(icon, 13, "#D6CFC2"); ic.FontFamily = new FontFamily("Segoe MDL2 Assets"); ic.Margin = new Thickness(0, 0, 8, 0); r.Children.Add(ic);
-                r.Children.Add(T(text, 12.5, "#F3E9DC")); b.Child = r;
-                b.MouseEnter += (s, e) => b.Background = B("#FF262C38"); b.MouseLeave += (s, e) => b.Background = B("#01000000");
-                b.MouseLeftButtonDown += (s, e) => e.Handled = true;
-                b.MouseLeftButtonUp += (s, e) => { e.Handled = true; HideConfirm(); ShowBtns(false); act(); };
-                return b;
-            };
-            sp.Children.Add(item("\uE7A8", "แคปหน้าจอ (ลากเลือก)", () => Pics.Snip(this)));
-            sp.Children.Add(item("\uE77F", "วางภาพที่ก๊อปไว้", () => { if (!Pics.Paste(this)) ShowHint("ไม่มีภาพในคลิปบอร์ด"); }));
-            confirm.Child = sp; confirm.BorderBrush = B("#FF3A3F4A"); ShowSide();
-        }
-        void ShowHint(string text)
-        {
-            var t = T(text, 12.5, "#FFC27A"); confirm.Child = t; confirm.BorderBrush = B("#FF6A5A3A"); ShowSide();
-            var k = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.8) }; k.Tick += delegate { k.Stop(); if (confirm.Child == t) HideConfirm(); }; k.Start();
-        }
-        void ShowSide()
-        {
-            var row = (StackPanel)confirm.Parent; var g = row.Children[row.Children.Count - 1 - row.Children.IndexOf(confirm)];
-            bool left = ox + Orb / 2 > SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth / 2;
-            row.Children.Clear();
-            if (left) { row.Children.Add(confirm); row.Children.Add(g); confirm.Margin = new Thickness(0, 2 + Pad, 8, 0); }
-            else { row.Children.Add(g); row.Children.Add(confirm); confirm.Margin = new Thickness(8, 2 + Pad, 0, 0); }
-            confirm.Visibility = Visibility.Visible; orbBox.Opacity = 1; ShowBtns(true);
-            UpdateLayout(); Left = left ? ox - (ActualWidth - (Orb + 6)) : ox;
-        }
-        void HideConfirm()
-        {
-            confirm.Visibility = Visibility.Collapsed; UpdateLayout(); Left = ox;
-            if (!IsMouseOver) { orbBox.Opacity = 0.55; ShowBtns(false); }
-        }
-        static Border Btn(string s, string bg, string fg, Action a)
-        {
-            var b = new Border { Background = B(bg), CornerRadius = new CornerRadius(5), Padding = new Thickness(10, 3, 10, 4), Cursor = Cursors.Hand };
-            b.Child = T(s, 12, fg, FontWeights.SemiBold);
-            b.MouseLeftButtonUp += (o, e) => { e.Handled = true; a(); };
-            return b;
-        }
         static UIElement PowerIcon(double s)
         {
             var p = new System.Windows.Shapes.Path { Stroke = Brushes.White, StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Width = s, Height = s, Stretch = Stretch.Uniform,
                 Data = Geometry.Parse("M12,3 L12,12 M6.3,7.3 A8,8 0 1 0 17.7,7.3"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             return p;
         }
-        static BitmapSource vaal;
-        static BitmapSource VaalImage()
+        static BitmapSource logo;   // the POE2 logo (owner 24 Dec); the Vaal Orb before
+        static BitmapSource LogoImage()
         {
-            if (vaal != null) return vaal;
+            if (logo != null) return logo;
             try
             {
-                var f = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vaal.ico");
+                var f = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logo.ico");
                 var dec = BitmapDecoder.Create(new Uri(f), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-                vaal = dec.Frames.OrderByDescending(x => x.PixelWidth).Where(x => x.PixelWidth <= 128).FirstOrDefault() ?? dec.Frames[0];
+                logo = dec.Frames.OrderByDescending(x => x.PixelWidth).Where(x => x.PixelWidth <= 128).FirstOrDefault() ?? dec.Frames[0];
             }
             catch { }
-            return vaal;
+            return logo;
         }
 
         // ---------- the strip ----------
         void Expand()
         {
-            KillPops(); HideTip(); open = true; root.Children.Clear();
+            KillPops(); HideTip(); open = true; calc = false; StopRing(); root.Children.Clear();
             IsVisibleChanged -= HidePops; IsVisibleChanged += HidePops;
             var wa = SystemParameters.WorkArea;
             up = oy + Orb / 2 > wa.Top + wa.Height / 2;   // lower half of the screen: open upward
@@ -1096,7 +977,7 @@ namespace Poe2Triage
         // an owned window always stays in front of its owner, and never takes the focus from the game
         public class PopWin : Window
         {
-            public UIElement Target; readonly Window owner; public bool Below;
+            public UIElement Target; readonly Window owner; public bool Below, Right;   // Right: opens to the right of the button
             public PopWin(Window owner, UIElement target, UIElement content)
             {
                 this.owner = owner; Target = target;
@@ -1108,18 +989,22 @@ namespace Poe2Triage
                 Content = box;
                 SourceInitialized += delegate { var h = new WindowInteropHelper(this).Handle; Native.SetWindowLong(h, -20, Native.GetWindowLong(h, -20) | 0x80 | 0x08000000); };
             }
+            // t = the button on the screen
+            public static Point Place(Rect t, double w, double h, Rect wa, bool right, bool below)
+            {
+                double x = t.X - 8 - w + 8, y = t.Y - 10;
+                if (below) { x = t.X - 12; y = t.Bottom + 2; }
+                if ((x < wa.Left || right) && !below) x = t.Right + 8;
+                return new Point(Math.Max(wa.Left, Math.Min(x, wa.Right - w)), Math.Max(wa.Top, Math.Min(y, wa.Bottom - h)));
+            }
             public void Open()
             {
                 if (Owner == null && owner.IsVisible) Owner = owner;   // owned = always in front of the strip
                 Opacity = 0; Show(); UpdateLayout();
                 // right edge 8 px left of the button, top 10 px above it; kept on the screen
                 var pt = Target.TranslatePoint(new Point(0, 0), owner);
-                double x = owner.Left + pt.X - 8 - ActualWidth + 8, y = owner.Top + pt.Y - 10;
-                var wa = SystemParameters.WorkArea;
-                if (Below) { x = owner.Left + pt.X - 12; y = owner.Top + pt.Y + ((FrameworkElement)Target).ActualHeight + 2; }
-                if (x < wa.Left && !Below) x = owner.Left + pt.X + ((FrameworkElement)Target).ActualWidth + 8;
-                y = Math.Max(wa.Top, Math.Min(y, wa.Bottom - ActualHeight)); x = Math.Max(wa.Left, Math.Min(x, wa.Right - ActualWidth));
-                Left = x; Top = y;
+                var te = (FrameworkElement)Target; var at = Place(new Rect(owner.Left + pt.X, owner.Top + pt.Y, te.ActualWidth, te.ActualHeight), ActualWidth, ActualHeight, SystemParameters.WorkArea, Right, Below);
+                if (!TestOff) { Left = at.X; Top = at.Y; }
                 BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
             }
         }
@@ -1140,13 +1025,14 @@ namespace Poe2Triage
             if (scanPop != null) scanPop.Hide();
             if (leaguePop != null) leaguePop.Hide();
             if (pagePop != null) pagePop.Hide();
+            if (orbPop != null) CloseMenu();
         }
         // the strip is built again: its old panels go
         void KillPops()
         {
             if (capturing) KeyCaptured(null);
-            foreach (var w in new[] { scanPop, leaguePop, pagePop }) if (w != null) { try { w.Close(); } catch { } }
-            scanPop = leaguePop = pagePop = null;
+            foreach (var w in new[] { scanPop, leaguePop, pagePop, orbPop }) if (w != null) { try { w.Close(); } catch { } }
+            scanPop = leaguePop = pagePop = orbPop = null;
         }
         void HidePops(object s, DependencyPropertyChangedEventArgs e) { if (!IsVisible) ClosePops(); }
         const string BarcodeIcon = "M3,8 V5 A2,2 0 0 1 5,3 H8 M16,3 H19 A2,2 0 0 1 21,5 V8 M21,16 V19 A2,2 0 0 1 19,21 H16 M8,21 H5 A2,2 0 0 1 3,19 V16 M4.5,12 H19.5 M7.5,7 V9.5 M10.5,7 V9.5 M13.5,7 V9.5 M16.5,7 V9.5 M7.5,14.5 V17 M10.5,14.5 V17 M13.5,14.5 V17 M16.5,14.5 V17";
@@ -1213,8 +1099,8 @@ namespace Poe2Triage
                 if (empty >= 0) slots[empty].Id = target.Id; else slots.Add(new PxSlot { Id = target.Id });
                 SaveSoon();
             }
-            if (open && page == 2) { ratioWant = want.Id; ratioHave = have.Id; SaveSoon(); FillRatio(); }   // Simplifying Ratios: the scanned pair
-            else if (!open || page != 0) { page = 0; Expand(); } else Render();
+            if (open && !calc && page == 2) { ratioWant = want.Id; ratioHave = have.Id; SaveSoon(); FillRatio(); }   // Simplifying Ratios: the scanned pair
+            else if (!open || calc || page != 0) { page = 0; Expand(); } else Render();
             return target.Name + " = " + PriceData.Fmt(v * px.Ex) + " Ex (" + x.Rate + " " + other + ")";
         }
 
@@ -1241,7 +1127,40 @@ namespace Poe2Triage
         void RestoreSet() { if (saved == null) return; slots = saved; saved = null; ClosePick(); Expand(); }
 
         public void Maybe() { if (!px.Busy && ((DateTime.Now - px.At).TotalMinutes > 30 || (px.Items.Count > 0 && (px.Items.Values.All(i => string.IsNullOrEmpty(i.Dt)) || px.Items.Values.All(i => double.IsNaN(i.Vol)))) || (px.PricesLeague != null && px.PricesLeague != px.League))) Refresh(); }
-        void Refresh() { px.Refresh(Dispatcher, () => { if (open) Render(); LeagueLook(); }); Status(); }
+        public Action PricesNew;   // fresh prices are in (the card by the mouse redraws itself)
+        void Refresh() { px.Refresh(Dispatcher, () => { if (open && !calc) Render(); LeagueLook(); if (PricesNew != null) PricesNew(); }); Status(); }
+
+        // ---------- the thing under the mouse, for what the currency exchange trades (owner 24 Dec): name, price, the whole pile ----------
+        // same look as the market price line; the unit is the strip's (the money bag)
+        public Border HoverCard(PxItem it, int qty)
+        {
+            Func<string, double, string, TextBlock> T = (s, fs, c) => new TextBlock { Text = s, FontSize = fs, Foreground = Look.B(c), FontFamily = Look.Ui, VerticalAlignment = VerticalAlignment.Center };
+            var g = px.GameOf(it); double v = px.Val(it); var ci = CultureInfo.InvariantCulture;
+            bool none = double.IsNaN(v) || v <= 0;   // nobody trades it = 0 (owner 22 Dec)
+            var txt = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
+            var nm = T(px.Th(it) ?? it.Name, 13.5, "#E8D9A8"); nm.FontWeight = FontWeights.SemiBold; txt.Children.Add(nm);
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var p = T(none ? "0" : M(v), 20, "#FFFFFF"); p.FontWeight = FontWeights.Bold; row.Children.Add(p);
+            var u = T(" " + U, 13.5, "#C9C2B8"); u.Margin = new Thickness(0, 4, 0, 0); row.Children.Add(u);
+            if (qty > 1 && !none)
+            {
+                var sep = T("|", 15, "#5A5F6A"); sep.Margin = new Thickness(10, 2, 10, 0); row.Children.Add(sep);
+                var a = T("กองนี้ " + qty.ToString("#,0", ci) + " ชิ้น = ", 13.5, "#C9C2B8"); a.Margin = new Thickness(0, 4, 0, 0); row.Children.Add(a);
+                var b2 = T(M(v * qty), 17, "#EFCF6A"); b2.FontWeight = FontWeights.Bold; b2.Margin = new Thickness(0, 2, 0, 0); row.Children.Add(b2);
+                var u2 = T(" " + U, 13.5, "#EFCF6A"); u2.Margin = new Thickness(0, 4, 0, 0); row.Children.Add(u2);
+            }
+            txt.Children.Add(row);
+            string src = g != null ? "ราคาในเกม " + g.At.ToString("HH:mm", ci) : px.Items.Count == 0 ? (px.Busy ? "กำลังโหลดราคา…" : "ยังไม่มีราคา")
+                : none ? "ไม่มีการซื้อขาย" : "ราคา ณ " + px.At.ToString(px.At.Date == DateTime.Today ? "HH:mm" : "d/M HH:mm", ci) + (px.Busy ? " · กำลังอัปเดต…" : "");
+            txt.Children.Add(T(src, 12, g != null ? "#EFCF6A" : "#9A8F86"));
+            var im = px.Img(it, 40, Dispatcher); im.VerticalAlignment = VerticalAlignment.Center;
+            var pic = new Grid { Width = 40, Height = 40, VerticalAlignment = VerticalAlignment.Center }; pic.Children.Add(im);
+            var tm = PriceData.TierMark(it, 40); if (tm != null) pic.Children.Add(tm);
+            var sp = new StackPanel { Orientation = Orientation.Horizontal }; sp.Children.Add(pic); sp.Children.Add(txt);
+            var b = new Border { Background = Look.B("#F00B0B0D"), BorderBrush = Look.B("#FFEFCF6A"), BorderThickness = new Thickness(0, 2, 0, 0), Padding = new Thickness(12, 7, 14, 8), Child = sp };
+            TextOptions.SetTextFormattingMode(b, TextFormattingMode.Display);
+            return b;
+        }
 
         void Status()
         {

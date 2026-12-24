@@ -181,7 +181,7 @@ namespace Poe2Triage
 
     // the "ค้าเงินตรา" window (Currency Exchange): what is wanted, what is given, and the market rate "1 : 19"
     // (17 Dec, owner's 1920x1080 screen: the window sits at a fixed place; scaled by height for other screens)
-    class ExchRead { public string Want, Have, WantEn, HaveEn, Rate; public double L, R; public int WantTier, HaveTier; }   // Tier: II = 2 (ชั้นสูง), III = 3 (ไร้ที่ติ), else 0   // ..En: the same boxes read as English only
+    class ExchRead { public string Want, Have, WantEn, HaveEn, Rate; public double L, R; public int WantTier, HaveTier; public SD.Rectangle Box; }   // Box: the whole window on the picture   // Tier: II = 2 (ชั้นสูง), III = 3 (ไร้ที่ติ), else 0   // ..En: the same boxes read as English only
     static class Exch
     {
         // the window can sit anywhere and be any size (owner 17 Dec): find its title bar first by its look
@@ -322,7 +322,8 @@ namespace Poe2Triage
             // the II / III marks at the bottom-right of each icon (18 Dec: the names under them read badly, the marks don't)
             int wt = Tier(px, stride, W, H, Sc(294, 238, 15, 16, W, H)), ht = Tier(px, stride, W, H, Sc(794, 238, 15, 16, W, H));
             if (log != null) log.AppendLine("exchange tier want " + wt + " have " + ht);
-            return new ExchRead { Want = tw.Result, Have = th.Result, WantEn = we, HaveEn = he, Rate = best, L = l, R = r, WantTier = wt, HaveTier = ht };
+            var box = Sc(236, 112, 784, 856, W, H); if (log != null) log.AppendLine("exchange window " + box.Left + "," + box.Top + " .. " + box.Right + "," + box.Bottom);
+            return new ExchRead { Want = tw.Result, Have = th.Result, WantEn = we, HaveEn = he, Rate = best, L = l, R = r, WantTier = wt, HaveTier = ht, Box = box };
         }
         // white bars standing up (most of the box's height), counted left to right
         static int Tier(byte[] px, int stride, int W, int H, SD.Rectangle r)

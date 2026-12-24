@@ -7,6 +7,7 @@
 !/build.ps1
 !/app.manifest
 !/vaal.ico
+!/logo.ico
 !/assets/
 !/data/
 !/setup/
@@ -15,6 +16,9 @@
 !/test/
 /test/*
 !/test/*.sh
+!/test/update/
+/test/update/*
+!/test/update/run.ps1
 !/test/runes/
 /test/runes/*
 !/test/runes/book-public/

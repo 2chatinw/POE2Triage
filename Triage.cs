@@ -259,6 +259,12 @@ namespace Poe2Triage
             if (args.Length >= 2 && args[0] == "--test-runes") return TestRunes(args[1], args.Length > 2 ? args[2] : null, args.Length > 4 ? new SD.Point(int.Parse(args[3]), int.Parse(args[4])) : (SD.Point?)null);
             if (args.Length >= 2 && args[0] == "--test-tips") { new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; File.WriteAllText(args[1], TipHost.Test(), new UTF8Encoding(true)); return 0; }
             if (args.Length >= 2 && args[0] == "--test-price") { new Application(); new Floater(new PriceData(d), System.IO.Path.Combine(d, "price-test.json"), () => { }).Snap(args[1]); return 0; }
+            if (args.Length >= 2 && args[0] == "--test-orb")
+            {
+                string real = System.IO.Path.Combine(d, "price.json"), st = System.IO.Path.Combine(d, "price-test.json"); if (File.Exists(real)) File.Copy(real, st, true);
+                new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; string say; try { var pd = new PriceData(d); pd.Load(); say = new Floater(pd, st, () => { }).SnapOrb(args[1]); } catch (Exception ex) { say = ex.ToString(); }
+                File.WriteAllText(args[1] + ".txt", say, new UTF8Encoding(true)); return 0;
+            }
             if (args.Length >= 3 && args[0] == "--test-loader") return TestLoader(args[1], args[2]);
             if (args.Length >= 2 && args[0] == "--test-ripple") return TestRipple(args[1]);
             if (args.Length >= 2 && args[0] == "--test-settings")   // pictures of the MOD settings page (nothing is saved)
@@ -280,6 +286,7 @@ namespace Poe2Triage
                 File.WriteAllLines(args[2], File.ReadAllLines(args[1], Encoding.UTF8).Select(n => { var it = pd.Find(n); return n + " -> " + (it == null ? "-" : it.Name); }), new UTF8Encoding(false));
                 return 0;
             }
+            if (args.Length >= 3 && args[0] == "--test-hover") return TestHover(args[1], args[2]);
             if (args.Length >= 3 && args[0] == "--test-pic") { new Application(); PicTest.Run(args[1], args[2]); return 0; }
             if (args.Length >= 1 && args[0] == "--test-clip")   // write + read the clipboard through Windows, then put the old text back
             {
@@ -292,11 +299,25 @@ namespace Poe2Triage
             if (args.Length >= 3 && args[0] == "--test-speed") return TestSpeed(args[1], args[2]);
             if (args.Length >= 2 && args[0] == "--test-exchange") return TestExchange(args[1], args.Length > 2 ? args[2] : null);
             if (args.Length >= 1 && args[0] == "--watch") return Watch();
+#if LOCALTEST
+            if (args.Contains("--hold")) { Thread.Sleep(9000); return 0; }   // stands in for the game watcher: keeps the exe in use
+            if (args.Length == 2 && args[0] == "--splash") { Splash.Snap("กำลังอัปเดต POE2Triage 2026.12.25", 0.45, args[1]); return 0; }
+#endif
             WithGame = args.Contains("--with-game");
-            bool created;
-            using (var mx = new Mutex(true, "Local\\POE2Triage_Mutex", out created))
+            bool created, fresh = args.Contains("--fresh");   // --fresh = started by the update or by the one-file launcher, which has already looked for one
+            using (var mx = new Mutex(true, Update.AppMutex, out created))
             {
-                if (!created) return 0;
+                if (!created && !(fresh && Update.Take(mx))) return 0;
+                if (!fresh && Update.Run(d, Log.Write))   // friends' copies only (24 Dec); the owner's own build has no version
+                    try
+                    {
+                        Process.Start(new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location, string.Join(" ", args) + " --fresh") { WorkingDirectory = d, UseShellExecute = false });
+                        mx.ReleaseMutex(); return 0;
+                    }
+                    catch (Exception ex) { Log.Write("update restart: " + ex.Message); }
+#if LOCALTEST
+                Log.Write("OPEN " + Update.VersionOf(System.Reflection.Assembly.GetExecutingAssembly().Location) + " " + string.Join(" ", args)); mx.ReleaseMutex(); return 0;
+#endif
                 var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.Startup += delegate { app.Start(); };
                 app.DispatcherUnhandledException += (s, e) => { Log.Write("UI error: " + e.Exception); e.Handled = true; };
@@ -324,7 +345,7 @@ namespace Poe2Triage
                     Thread.Sleep(3000);
                     if (!File.Exists(WatchLink)) { Log.Write("game watch stopped (no Startup shortcut)"); return 0; }
                     if ((DateTime.Now - lastStart).TotalSeconds < 20 || !GameRunning()) continue;
-                    Mutex m; if (Mutex.TryOpenExisting("Local\\POE2Triage_Mutex", out m)) { m.Dispose(); continue; }
+                    Mutex m; if (Mutex.TryOpenExisting(Update.AppMutex, out m)) { m.Dispose(); continue; }
                     try { Process.Start(new ProcessStartInfo(exe, "--with-game") { WorkingDirectory = System.IO.Path.GetDirectoryName(exe), UseShellExecute = false }); lastStart = DateTime.Now; Log.Write("game watch: game is on, program started"); }
                     catch (Exception ex) { Log.Write("game watch: " + ex.Message); lastStart = DateTime.Now; }
                 }
@@ -610,6 +631,47 @@ namespace Poe2Triage
         }
 
         // --test <advanced.txt> <plain.txt|-> <screen.png> <out.png>: score, find the tooltip, draw onto the picture
+        // what the scan key does with the thing under the mouse, no window: --test-hover <folder of copied texts (*.txt)> <out.png>
+        // (+ out.png.txt: each file -> the exchange item + pile, or "gear: ..." = goes the old way)
+        static int TestHover(string folder, string outPng)
+        {
+            new Application(); var sb = new StringBuilder(); var d = Dispatcher.CurrentDispatcher;
+            var dir = AppDomain.CurrentDomain.BaseDirectory;
+            var pd = new PriceData(dir); pd.Load(); pd.LoadGame(); pd.LoadExtra(false);
+            var eng = new Engine(System.IO.Path.Combine(dir, "data"));
+            string real = System.IO.Path.Combine(dir, "price.json"), st = System.IO.Path.Combine(dir, "price-test.json"); if (File.Exists(real)) File.Copy(real, st, true);   // the owner's unit, never his file
+            var fl = new Floater(pd, st, () => { }); fl.LoadState();
+            var sp = new StackPanel { Background = Look.B("#FF3A3A3A") };
+            foreach (var f in Directory.GetFiles(folder, "*.txt").OrderBy(x => x, StringComparer.Ordinal))
+            {
+                var t = File.ReadAllText(f, Encoding.UTF8); int q; var w = Stopwatch.StartNew(); var it = pd.FromCopy(t, out q); w.Stop();
+                string nm = System.IO.Path.GetFileName(f) + " -> ";
+                if (it == null) { var r = eng.Judge(t, null); sb.AppendLine(nm + "gear: " + (r.Message ?? r.Verdict + " " + r.Score.ToString(System.Globalization.CultureInfo.InvariantCulture))); continue; }
+                sb.AppendLine(nm + q + "x " + it.Name + " = " + pd.Val(it).ToString(System.Globalization.CultureInfo.InvariantCulture) + " div (" + w.ElapsedMilliseconds + " ms)");
+                if (sp.Children.Count < 12) { var b = fl.HoverCard(it, q); b.Margin = new Thickness(10, 10, 10, 0); b.HorizontalAlignment = HorizontalAlignment.Left; sp.Children.Add(b); }
+            }
+            // every name the exchange has must come back as itself, in Thai and in English
+            int bad = 0, n = 0;
+            foreach (var it in pd.Items.Values.Concat(pd.Extra.Values.Where(x => !pd.Items.Values.Any(y => y.Name == x.Name))).Where(x => x.Cat != "Waystones"))
+                foreach (var name in new[] { it.Name, pd.Th(it) }.Where(x => x != null))
+                {
+                    int q; n++; var got = pd.FromCopy("\uFEFFชนิดไอเทม: x\r\nความหายาก: เงินตรา\r\n" + name + "\r\n--------\r\nจำนวน: 1,234/20\r\n", out q);
+                    if (got == null || got.Name != it.Name || q != 1234) { bad++; sb.AppendLine("BAD " + name + " -> " + (got == null ? "-" : got.Name) + " " + q); }
+                }
+            sb.AppendLine("names " + n + ", wrong " + bad);
+            var scr = new SD.Rectangle(0, 0, 1920, 1080);
+            foreach (var m in new[] { new SD.Point(300, 300), new SD.Point(1890, 620), new SD.Point(1890, 1070), new SD.Point(5, 1075) }) { var a = HoverAt(m, scr, new Size(330, 80)); sb.AppendLine("mouse " + m.X + "," + m.Y + " -> card " + a.X + "," + a.Y); }
+            var until = DateTime.Now.AddSeconds(3); while (DateTime.Now < until) { d.Invoke(DispatcherPriority.Background, new Action(() => { })); Thread.Sleep(50); }
+            sp.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); sp.Arrange(new Rect(sp.DesiredSize)); sp.UpdateLayout();
+            if (sp.ActualWidth > 0)
+            {
+                var rtb = new RenderTargetBitmap((int)Math.Ceiling(sp.ActualWidth), (int)Math.Ceiling(sp.ActualHeight) + 10, 96, 96, PixelFormats.Pbgra32); rtb.Render(sp);
+                var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb)); using (var f = File.Create(outPng)) enc.Save(f);
+            }
+            File.WriteAllText(outPng + ".txt", sb.ToString(), Encoding.UTF8);
+            return 0;
+        }
+
         static int TestPriceLine(string advFile, string outPng, string league)
         {
             new Application();
@@ -765,12 +827,12 @@ namespace Poe2Triage
             Log.Write("started, hotkey " + cfg.Hotkey);
         }
 
-        // the Vaal Orb built into the exe (vaal.ico, 17 Dec); the drawn T only if that can't be read
+        // the program logo (logo.ico, 24 Dec: the POE2 logo; the floating icon on the screen uses it too); the drawn T only if that can't be read
         static SD.Icon TrayIcon()
         {
             try
             {
-                var f = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "vaal.ico");
+                var f = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "logo.ico");
                 if (File.Exists(f)) return new SD.Icon(f, WF.SystemInformation.SmallIconSize);
                 using (var big = SD.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location)) return new SD.Icon(big, WF.SystemInformation.SmallIconSize);
             }
@@ -1048,7 +1110,7 @@ namespace Poe2Triage
             try { clipOld = Native.ClipText(); } catch { }
             // plain Ctrl+C first (the tooltip's own line order), then Ctrl+Alt+C for the tiers: doing Alt first
             // left the game in its Alt view, so the "plain" copy came back as the advanced text again
-            adv = plain = null; stage = 1;
+            adv = plain = null; stage = 1; hoverIt = null;
             copySeq = Native.GetClipboardSequenceNumber(); copyStart = DateTime.Now;
             SendCopy(false);
             if (copyTimer == null) { copyTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(10) }; copyTimer.Tick += delegate { CopyTick(); }; }
@@ -1067,6 +1129,8 @@ namespace Poe2Triage
                 if (t == null) { copySeq = now - 1; return; }   // the game still holds it: ask again next tick
                 if (t != null && Engine.LooksLikeItem(t))
                 {
+                    // something the currency exchange trades (24 Dec): its name is enough, no second copy for tiers
+                    if (stage == 1 && floater != null && (hoverIt = pdata.FromCopy(t, out hoverQ)) != null) { adv = t; Done(); return; }
                     if (stage == 1)
                     {
                         if (Engine.HasTiers(t)) { adv = t; Done(); return; }   // the game still showed the Alt view: tiers are enough
@@ -1144,6 +1208,7 @@ namespace Poe2Triage
             string a = adv, p = plain; var bmp = shot; shot = null; var scr = shotScreen;
             var cur = new SD.Point(anchor.X - scr.Left, anchor.Y - scr.Top);
             int my = ++seq; var rt = runesTask; tCopy2 = scanW.ElapsedMilliseconds;
+            var hov = hoverIt; int hovQ = hoverQ;
             Task.Factory.StartNew(() =>
             {
                 // judge right away, while the page check (ชุดรูปอักขระ / ค้าเงินตรา) may still be running (17 Dec: was one after the other)
@@ -1151,8 +1216,8 @@ namespace Poe2Triage
                 Result r = null; Layout lay = null;
                 try
                 {
-                    r = engine.Judge(a, p);
-                    if (r.Message == null && bmp != null) lay = Order.Pick(r, Detect.FindAll(bmp, cur, r.Lines.Count, sb), sb);
+                    if (hov == null) r = engine.Judge(a, p);
+                    if (r != null && r.Message == null && bmp != null) lay = Order.Pick(r, Detect.FindAll(bmp, cur, r.Lines.Count, sb), sb);
                 }
                 catch (Exception ex) { Log.Write("judge: " + ex); }
                 long tJudge = scanW.ElapsedMilliseconds;
@@ -1160,6 +1225,8 @@ namespace Poe2Triage
                 object rr = null;
                 try { if (rt != null && rt.Wait(2500)) rr = rt.Result; } catch { }
                 long tPage = scanW.ElapsedMilliseconds;
+                // the ค้าเงินตรา window is open but the mouse is on something outside it (bag / stash): that thing wins (24 Dec)
+                if (hov != null && rr is ExchRead && !((ExchRead)rr).Box.Contains(cur)) rr = null;
                 if (rr != null)
                 {
                     if (bmp != null) bmp.Dispose();
@@ -1170,6 +1237,7 @@ namespace Poe2Triage
                 {
                     busy = false; loader.Park();
                     if (my != seq) return;
+                    if (hov != null) { ShowHover(hov, hovQ); Log.Write("hover: " + hovQ + "x " + hov.Name + " · scan ms: copy " + tCopy2 + ", page check " + tPage + ", shown " + scanW.ElapsedMilliseconds); return; }
                     Rect under = Rect.Empty; double uk = 1;
                     if (r == null) ShowNote("อ่านของชิ้นนี้ไม่ได้");
                     else if (r.Message != null) under = ShowNote(r.Message);
@@ -1284,6 +1352,31 @@ namespace Poe2Triage
             var b = new Border { Background = Look.B("#F00B0B0D"), BorderBrush = Look.B("#FFEFCF6A"), BorderThickness = new Thickness(0, 2 * k, 0, 0), Padding = new Thickness(12 * k, 6 * k, 12 * k, 7 * k), Child = wp };
             TextOptions.SetTextFormattingMode(b, TextFormattingMode.Display);
             return b;
+        }
+
+        // the price of the thing under the mouse (only what the currency exchange trades, owner 24 Dec): a card beside the mouse
+        PxItem hoverIt; int hoverQ = 1;
+        void ShowHover(PxItem it, int qty)
+        {
+            int my = seq;
+            floater.Maybe();   // prices older than 30 min: fetch new ones, the card redraws when they are in
+            PutHover(it, qty); showing = true; shownAt = DateTime.Now;
+            floater.PricesNew = () => { if (my == seq && showing) PutHover(pdata.Any(it.Id) ?? it, qty); };
+        }
+        void PutHover(PxItem it, int qty)
+        {
+            var b = floater.HoverCard(it, qty);
+            b.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var at = HoverAt(new SD.Point(anchor.X, anchor.Y), shotScreen, b.DesiredSize);
+            ov.ShowAt(b, at.X, at.Y, b.DesiredSize.Width, b.DesiredSize.Height);
+        }
+        // below-right of the mouse; at the right / bottom edge of the screen (the bag) it flips to the other side
+        static SD.Point HoverAt(SD.Point m, SD.Rectangle scr, Size s)
+        {
+            int w = (int)Math.Ceiling(s.Width), h = (int)Math.Ceiling(s.Height), x = m.X + 24, y = m.Y + 24;
+            if (x + w > scr.Right) x = m.X - 24 - w;
+            if (y + h > scr.Bottom) y = m.Y - 24 - h;
+            return new SD.Point(Math.Max(scr.Left, x), Math.Max(scr.Top, y));
         }
 
         Rect ShowNote(string text)

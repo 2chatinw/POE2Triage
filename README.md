@@ -6,15 +6,17 @@
 ## ใช้งาน (ไม่ต้องแก้โค้ด)
 โหลด `POE2Triage.exe` จากหน้า **Releases** (ด้านขวาของหน้านี้) → ดับเบิลคลิกเปิดได้เลย (ไฟล์เดียว แตกตัวเองตอนเปิดครั้งแรก)
 หรือโหลด `POE2Triage.zip` แตกไว้ในโฟลเดอร์ที่เขียนไฟล์ได้ แล้วเปิด `POE2Triage.exe` · วิธีใช้อยู่ใน `อ่านก่อนใช้.txt` ใน zip
+ทุกครั้งที่เปิด โปรแกรมเช็ครุ่นล่าสุดจาก Releases แล้วอัปเดตให้เอง (ตั้งแต่รุ่น 2026.12.24 · การตั้งค่าไม่หาย · ไม่มีเน็ต = เปิดรุ่นเดิม)
 Windows ขึ้น "Windows ป้องกันพีซีของคุณ" → "ข้อมูลเพิ่มเติม" → "เรียกใช้" (โปรแกรมไม่มีลายเซ็นบริษัท)
 
 ## แก้โค้ด / build เอง
 - ภาษา C# 5 + WPF (.NET Framework 4) ใช้ตัวคอมไพล์ที่มากับ Windows ไม่ต้องลง Visual Studio
 - build: `powershell -ExecutionPolicy Bypass -File build.ps1` (ปิดโปรแกรมก่อน) → ได้ `POE2Triage.exe`
 - ตัวอ่านภาษาไทย = Tesseract: เอาโฟลเดอร์ `tesseract\` จาก `POE2Triage.zip` ใน Releases มาวางข้าง exe (หรือติดตั้ง Tesseract + `tha.traineddata` เอง)
-- ไฟล์หลัก: `Triage.cs` (ปุ่มลัด/ก๊อปข้อความ/จับภาพ/ถาด), `Engine.cs` (อ่านของ + คิดคะแนน), `Detect.cs` (หาหน้าต่างไอเทมในภาพจอ), `Overlay.cs` (แถบผล), `Price.cs` (Vaal Orb ลอย + แถบราคา), `Market.cs` (เว็บตลาด), `Runes.cs` + `RuneIcons.cs` (หน้าชุดรูปอักขระ), `Order.cs` (หน้าค้าเงินตรา), `Settings.cs` (ตั้งคะแนน MOD), `Picture.cs` (แคปจอ/ภาพลอย)
+- ไฟล์หลัก: `Triage.cs` (ปุ่มลัด/ก๊อปข้อความ/จับภาพ/ถาด), `Engine.cs` (อ่านของ + คิดคะแนน), `Detect.cs` (หาหน้าต่างไอเทมในภาพจอ), `Overlay.cs` (แถบผล), `Price.cs` (แถบราคา), `OrbMenu.cs` (ไอคอนลอย เมนู Elemental Calculator Timer), `Market.cs` (เว็บตลาด), `Runes.cs` + `RuneIcons.cs` (หน้าชุดรูปอักขระ), `Order.cs` (หน้าค้าเงินตรา), `Settings.cs` (ตั้งคะแนน MOD), `Picture.cs` (แคปจอ/ภาพลอย), `Update.cs` (อัปเดตเอง ใช้เฉพาะ exe ที่ build แบบมีเลขรุ่น · build เองไม่ใส่เลขรุ่น = ไม่อัปเดตทับ)
 - ข้อมูล `data\`: `categories.json` + `slots.json` (กลุ่ม MOD/น้ำหนัก), `thai-mod-texts.json`, `names-th.json`, `runeshape.json` (รางวัลชุดรูปอักขระ), `runebook.json` (สมุดจำชุดรูป)
-- ทำไฟล์เดียวส่งเพื่อน: ทำโฟลเดอร์ `dist\POE2Triage\` (exe + `data\` + `tesseract\` + `config.json` + `vaal.ico` + `อ่านก่อนใช้.txt`) → zip เป็น `dist\POE2Triage.zip` → `powershell -File setup\build-portable.ps1`
+- ทำชุดส่งเพื่อน: ทำโฟลเดอร์ `dist\POE2Triage\` (`data\` + `tesseract\` + `config.json` + `อ่านก่อนใช้.txt`) → `powershell -File setup\build-portable.ps1 -Version 2026.12.24` → ได้ exe, zip และ `update.txt` ใน `dist\` · Release ต้องชื่อ `v<เลขรุ่น>` และแนบครบ 3 ไฟล์
+- ทดสอบระบบอัปเดต: `powershell -File test\update\run.ps1`
 
 ## สมุดจำชุดรูปอักขระ
 โปรแกรมจำรูปอักขระด้านซ้ายของแต่ละแถว ชุดที่ไม่อยู่ในสมุดจะขึ้น "?" ส้ม และเก็บภาพไว้ใน `runes-new\` ข้างโปรแกรม
