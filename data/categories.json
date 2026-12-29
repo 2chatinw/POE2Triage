@@ -203,5 +203,30 @@
   "presence",
   "Presence Area",
   "Presence Area"
+ ],
+ [
+  "armele",
+  "Armour also vs Elemental",
+  "of Armour also applies to Elemental Damage"
+ ],
+ [
+  "defl",
+  "Deflection",
+  "Deflection Rating"
+ ],
+ [
+  "lvltrap",
+  "+ Level Trap Skills",
+  "to Level of all Trap Skills"
+ ],
+ [
+  "arrow",
+  "Additional Arrow",
+  "additional Arrow"
+ ],
+ [
+  "esrate",
+  "Energy Shield Recharge",
+  "Energy Shield Recharge"
  ]
 ]

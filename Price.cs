@@ -2,7 +2,8 @@
 // Idle = faded; hovered = full + a red power button (asks before closing the program). Click the orb = the price
 // strip (design 14 of POE2BuildOverlay: icons in a row, price in Exalted under each, orange dot = dearest);
 // its "—" button folds it back into the orb. Drag the orb or the strip's header anywhere; the spot is remembered.
-// Prices: poe.ninja exchange overview, 18 categories, Divine values x the Exalted rate; refreshed when older than
+// Prices (28 Dec, owner: poe2scout instead of poe.ninja): api.poe2scout.com, hourly; poe.ninja only for the ~65 things poe2scout does not
+// have (Silas' Hunger, 178 Div, is one) and when poe2scout is down. Divine values x the Exalted rate; refreshed when older than
 // 30 minutes (at start, on opening the strip) or on ↻. Saved in price.json (slots, position) + cache\price\.
 using System;
 using System.Collections.Generic;
@@ -25,12 +26,89 @@ using System.Windows.Threading;
 
 namespace Poe2Triage
 {
-    class PxItem { public string Id, Name, Img, Cat, Dt, Ty; public double V, Chg = double.NaN, Vol = double.NaN; }   // Vol: traded on poe.ninja, Divine (owner 22 Dec: no trades = 0 Div)   // Dt/Ty: poe.ninja's details id and overview type (for the pair rates)
-    class PxPair { public string Cur; public double Rate = double.NaN, Div = double.NaN, Vol; public bool Est; }   // Est: nobody trades this pair, worked out from the middle price   // 1 item = Rate of Cur (= Div Divine) · Vol = traded in Divine (poe.ninja)   // V = Divine · Chg = poe.ninja change over 7 days, %
+    class PxItem { public string Id, Name, Img, Cat, Dt, Ty, Src; public double V, Chg = double.NaN, Vol = double.NaN; }   // Vol: traded on poe.ninja, Divine (owner 22 Dec: no trades = 0 Div)   // Dt/Ty: poe.ninja's details id and overview type (for the pair rates)
+    class PxPair { public string Cur, Src; public double Rate = double.NaN, Div = double.NaN, Vol; public bool Est; }   // Est: nobody trades this pair, worked out from the middle price   // 1 item = Rate of Cur (= Div Divine) · Vol = traded in Divine (poe.ninja)   // V = Divine · Chg = poe.ninja change over 7 days, %
     class PxSlot { public string Id = ""; public int Q = 1; public string Note; public bool Unsure; }   // Note: why this slot needs the owner (not saved)
+
+    // poe2scout's own API for programs (api.poe2scout.com/swagger). Its data is the game's hourly exchange list, like poe.ninja's; the price of an
+    // item is its average over all its pairs (poe.ninja follows one pair), so cheap things can differ several times between the two
+    static class Scout
+    {
+        public const string Name = "poe2scout";
+        class Zip : WebClient { protected override WebRequest GetWebRequest(Uri u) { var q = base.GetWebRequest(u); var h = q as HttpWebRequest; if (h != null) { h.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate; h.Timeout = 20000; } return q; } }
+        public static object Get(string league, string path)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            using (var w = new Zip { Encoding = Encoding.UTF8 })
+            {
+                w.Headers[HttpRequestHeader.UserAgent] = "POE2Triage/1.0";
+                return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(w.DownloadString("https://api.poe2scout.com/poe2/Leagues/" + Uri.EscapeDataString(league) + "/" + path));
+            }
+        }
+        // its category -> the names used here; a new one keeps its own name
+        static readonly Dictionary<string, string> Cats = new Dictionary<string, string> { { "currency", "Currency" }, { "fragments", "Fragments" }, { "runes", "Runes" }, { "essences", "Essences" }, { "ultimatum", "SoulCores" }, { "expedition", "Expedition" }, { "ritual", "Ritual" }, { "vaultkeys", "VaultKeys" }, { "breach", "Breach" },
+            { "abyss", "AbyssalBones" }, { "uncutgems", "UncutGems" }, { "lineagesupportgems", "LineageSupportGems" }, { "delirium", "Delirium" }, { "incursion", "Incursion" }, { "idol", "Idols" }, { "verisium", "Verisium" }, { "vaal", "Vaal" } };
+        static double N(Dictionary<string, object> d, string k) { object v; return d != null && d.TryGetValue(k, out v) && v != null ? Convert.ToDouble(v, CultureInfo.InvariantCulture) : double.NaN; }
+        static string S(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : ""; }
+        // one category, values in Divine. Vol = traded today + yesterday (UTC days), Divine; nothing traded in both = 0 Div (owner 22 Dec: no trades = 0)
+        public static List<PxItem> Category(string league, string cat)
+        {
+            var res = new List<PxItem>(); string cn; if (!Cats.TryGetValue(cat, out cn)) cn = cat;
+            for (int pg = 1, pages = 1; pg <= pages && pg <= 10; pg++)
+            {
+                var j = (Dictionary<string, object>)Get(league, "Currencies/ByCategory?category=" + Uri.EscapeDataString(cat) + "&page=" + pg + "&perPage=250&dataPoints=8&frequencyHours=24&referenceCurrency=divine");
+                double pc = N(j, "Pages"); if (!double.IsNaN(pc)) pages = (int)pc;
+                foreach (Dictionary<string, object> it in (object[])j["Items"])
+                {
+                    string id = S(it, "ApiId"); double v = N(it, "CurrentPrice"); if (id == "" || double.IsNaN(v)) continue;
+                    object lo; var logs = it.TryGetValue("PriceLogs", out lo) && lo is object[] ? ((object[])lo).Select(x => x as Dictionary<string, object>).ToList() : new List<Dictionary<string, object>>();
+                    double q = logs.Take(2).Where(x => x != null).Sum(x => { double n = N(x, "Quantity"); return double.IsNaN(n) ? 0 : n; });
+                    var o = new PxItem { Id = id, Name = S(it, "Text"), Img = S(it, "IconUrl"), Cat = cn, Src = "s", Vol = q * v, V = q > 0 ? v : 0 };
+                    double old = logs.Count >= 8 ? N(logs[7], "Price") : double.NaN; if (old > 0 && v > 0) o.Chg = (v / old - 1) * 100;   // over 7 days, in Divine
+                    res.Add(o);
+                }
+            }
+            // a Divine is always 1 Divine: its own move is the one against Chaos (as poe.ninja shows it)
+            var dv = res.FirstOrDefault(x => x.Id == "divine"); var ch = res.FirstOrDefault(x => x.Id == "chaos");
+            if (dv != null) dv.Chg = ch != null && !double.IsNaN(ch.Chg) && ch.Chg > -99 ? (1 / (1 + ch.Chg / 100) - 1) * 100 : double.NaN;
+            return res;
+        }
+        // every category at once; null = that one failed
+        public static List<PxItem>[] All(string league)
+        {
+            List<string> cats = null;
+            try { cats = ((object[])((Dictionary<string, object>)Get(league, "Items/Categories"))["CurrencyCategories"]).Select(x => S((Dictionary<string, object>)x, "ApiId")).Where(x => x != "").ToList(); }
+            catch (Exception ex) { Log.Write("poe2scout categories: " + ex.Message); }
+            if (cats == null || cats.Count == 0) cats = Cats.Keys.ToList();
+            var ts = cats.Select(c => Task.Run(() => { try { return Category(league, c); } catch (Exception ex) { Log.Write("poe2scout " + c + ": " + ex.Message); return null; } })).ToArray();
+            Task.WaitAll(ts); return ts.Select(x => x.Result).ToArray();
+        }
+        // the last hour's pairs against Divine / Exalted / Chaos: item -> its rates (what was paid / how many were traded)
+        public static readonly string[] Money = { "divine", "exalted", "chaos" };
+        public static Dictionary<string, List<PxPair>> Pairs(string league, double ex, double chaos)
+        {
+            var m = new Dictionary<string, List<PxPair>>();
+            foreach (Dictionary<string, object> p in (object[])Get(league, "SnapshotPairs"))
+            {
+                string a = S((Dictionary<string, object>)p["CurrencyOne"], "ApiId"), b = S((Dictionary<string, object>)p["CurrencyTwo"], "ApiId");
+                double qa = N((Dictionary<string, object>)p["CurrencyOneData"], "VolumeTraded"), qb = N((Dictionary<string, object>)p["CurrencyTwoData"], "VolumeTraded");
+                if (!(qa > 0) || !(qb > 0)) continue;
+                Add(m, a, b, qb / qa, qb, ex, chaos); Add(m, b, a, qa / qb, qa, ex, chaos);
+            }
+            return m;
+        }
+        static void Add(Dictionary<string, List<PxPair>> m, string item, string cur, double rate, double paid, double ex, double chaos)
+        {
+            if (!Money.Contains(cur)) return;
+            double per = cur == "divine" ? 1 : cur == "exalted" ? ex : chaos;   // of cur for 1 Divine
+            List<PxPair> l; if (!m.TryGetValue(item, out l)) m[item] = l = new List<PxPair>();
+            l.Add(new PxPair { Cur = cur, Rate = rate, Src = "s", Div = per > 0 ? rate / per : double.NaN, Vol = per > 0 ? paid / per : 0 });
+        }
+    }
 
     class PriceData
     {
+        public static string SrcName(PxItem it) { return it != null && it.Src == "s" ? Scout.Name : "poe.ninja"; }
         public static readonly string[] Types = { "Currency", "UncutGems", "LineageSupportGems", "Runes", "Essences", "SoulCores", "Fragments", "Ritual", "Delirium", "Expedition", "Idols", "Verisium", "Forgemarks", "Omens", "LiquidEmotions", "BreachCatalyst", "AbyssalBones", "Talismans" };
         public Dictionary<string, PxItem> Items = new Dictionary<string, PxItem>();
         public double Ex; public DateTime At = DateTime.MinValue;
@@ -91,7 +169,7 @@ namespace Poe2Triage
                 var m = new Dictionary<string, PxItem>();
                 foreach (Dictionary<string, object> it in (object[])j["items"])
                 {
-                    var x = new PxItem { Id = S(it, "id"), Name = S(it, "name"), Img = S(it, "img"), Cat = S(it, "cat"), Dt = S(it, "dt"), Ty = S(it, "ty"), V = Convert.ToDouble(it["v"], CultureInfo.InvariantCulture) };
+                    var x = new PxItem { Id = S(it, "id"), Name = S(it, "name"), Img = S(it, "img"), Cat = S(it, "cat"), Dt = S(it, "dt"), Ty = S(it, "ty"), Src = S(it, "src"), V = Convert.ToDouble(it["v"], CultureInfo.InvariantCulture) };
                     object cg; if (it.TryGetValue("chg", out cg) && cg != null) x.Chg = Convert.ToDouble(cg, CultureInfo.InvariantCulture);
                     object vo; if (it.TryGetValue("vol", out vo) && vo != null) x.Vol = Convert.ToDouble(vo, CultureInfo.InvariantCulture);
                     m[x.Id] = x;
@@ -308,11 +386,17 @@ namespace Poe2Triage
                     try { using (var w = Web()) return w.DownloadString("https://poe.ninja/poe2/api/economy/exchange/current/overview?league=" + Uri.EscapeDataString(league) + "&type=" + t); }
                     catch { return null; }
                 })).ToArray();
+                var scout = Task.Run(() => Scout.All(league)); var before = PricesLeague == league ? Items : null;
                 Task.WaitAll(tasks);
                 for (int ti = 0; ti < tasks.Length; ti++)
                 {
                     var tk = tasks[ti]; string type = Types[ti];
-                    if (tk.Result == null) { err = true; continue; }
+                    if (tk.Result == null)
+                    {
+                        err = true;   // what only poe.ninja has keeps its last price instead of turning into 0
+                        if (before != null) foreach (var o in before.Values.Where(o => o.Ty == type && !items.ContainsKey(o.Id))) items[o.Id] = o;
+                        continue;
+                    }
                     try
                     {
                         var r = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(tk.Result);
@@ -336,7 +420,7 @@ namespace Poe2Triage
                             var id = S(it, "id"); double val;
                             // no trades (no volume) = 0 Div (owner 22 Dec), whatever price the line still carries
                             double vl = double.NaN;
-                            if (v.TryGetValue(id, out val) && !items.ContainsKey(id)) { if (vol.TryGetValue(id, out vl) && !(vl > 0)) val = 0; items[id] = new PxItem { Id = id, Name = S(it, "name"), Img = S(it, "image"), Cat = S(it, "category"), Dt = S(it, "detailsId"), Ty = type, V = val, Vol = vl }; double c; if (chg.TryGetValue(id, out c)) items[id].Chg = c; }
+                            if (v.TryGetValue(id, out val) && !items.ContainsKey(id)) { if (vol.TryGetValue(id, out vl) && !(vl > 0)) val = 0; items[id] = new PxItem { Id = id, Name = S(it, "name"), Img = S(it, "image"), Cat = S(it, "category"), Dt = S(it, "detailsId"), Ty = type, Src = "n", V = val, Vol = vl }; double c; if (chg.TryGetValue(id, out c)) items[id].Chg = c; }
                         }
                         if (rts != null)
                         {
@@ -348,31 +432,58 @@ namespace Poe2Triage
                     }
                     catch { err = true; }
                 }
+                // poe2scout over it: its price, move and volume win; poe.ninja's ids for the pair page stay
+                int ns = 0;
+                foreach (var part in scout.Result)
+                {
+                    if (part == null) { err = true; continue; }
+                    foreach (var s in part)
+                    {
+                        PxItem o; if (items.TryGetValue(s.Id, out o)) { s.Name = o.Name; s.Cat = o.Cat; s.Dt = o.Dt; s.Ty = o.Ty; if (!string.IsNullOrEmpty(o.Img)) s.Img = o.Img; }
+                        items[s.Id] = s; ns++;
+                    }
+                    var e1 = part.FirstOrDefault(x => x.Id == "exalted"); var c1 = part.FirstOrDefault(x => x.Id == "chaos");
+                    if (e1 != null && e1.V > 0) ex = 1 / e1.V; if (c1 != null && c1.V > 0) chaos = 1 / c1.V;
+                }
                 ui.BeginInvoke(new Action(() =>
                 {
                     Busy = false; Err = err;
                     if (items.Count > 0 && ex > 0)
                     {
-                        Items = items; Ex = ex; if (chaos > 0) Chaos = chaos; At = DateTime.Now; PricesLeague = league; lock (pairs) pairs.Clear();
+                        Items = items; Ex = ex; if (chaos > 0) Chaos = chaos; At = DateTime.Now; PricesLeague = league; lock (pairs) { pairs.Clear(); scoutPairs = null; }
                         try
                         {
                             var o = new Dictionary<string, object> { { "at", At.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) }, { "league", league }, { "ex", Ex }, { "chaos", Chaos },
-                                { "items", items.Values.Select(x => new Dictionary<string, object> { { "id", x.Id }, { "name", x.Name }, { "img", x.Img }, { "cat", x.Cat }, { "dt", x.Dt }, { "ty", x.Ty }, { "v", x.V }, { "chg", double.IsNaN(x.Chg) ? null : (object)x.Chg }, { "vol", double.IsNaN(x.Vol) ? null : (object)x.Vol } }).ToArray() } };
+                                { "items", items.Values.Select(x => new Dictionary<string, object> { { "id", x.Id }, { "name", x.Name }, { "img", x.Img }, { "cat", x.Cat }, { "dt", x.Dt }, { "ty", x.Ty }, { "src", x.Src }, { "v", x.V }, { "chg", double.IsNaN(x.Chg) ? null : (object)x.Chg }, { "vol", double.IsNaN(x.Vol) ? null : (object)x.Vol } }).ToArray() } };
                             File.WriteAllText(System.IO.Path.Combine(dir, "prices.json"), new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(o), new UTF8Encoding(false));
                         }
                         catch { }
                     }
                     else Err = true;
-                    Log.Write("price refresh: " + items.Count + " items, 1 div = " + ex + " ex" + (err ? " (some failed)" : ""));
+                    Log.Write("price refresh: " + items.Count + " items (" + ns + " from poe2scout), 1 div = " + ex + " ex" + (err ? " (some failed)" : ""));
                     done();
                 }));
             });
         }
 
-        // ---------- Best Selling Rate (owner 18 Dec): what 1 item fetches against Divine / Exalted / Chaos on poe.ninja ----------
-        // poe.ninja keeps pairs only against those three; each pair has its own rate (cheap items fetch more as Divine, 18 Dec)
+        // ---------- Best Selling Rate (owner 18 Dec): what 1 item fetches against Divine / Exalted / Chaos ----------
+        // poe2scout's last hour (28 Dec); a pair nobody traded in that hour comes from poe.ninja (its day so far); each pair has its own rate (cheap items fetch more as Divine, 18 Dec)
         public double Chaos;   // Chaos for 1 Divine
         readonly Dictionary<string, KeyValuePair<DateTime, List<PxPair>>> pairs = new Dictionary<string, KeyValuePair<DateTime, List<PxPair>>>();
+        Dictionary<string, List<PxPair>> scoutPairs; DateTime scoutPairsAt; string scoutPairsLeague; readonly object scoutLock = new object();
+        List<PxPair> FromScout(string id, string league, double ex, double ch)
+        {
+            lock (scoutLock)
+            {
+                var m = scoutPairs;
+                if (m == null || scoutPairsLeague != league || (DateTime.Now - scoutPairsAt).TotalMinutes >= 30)
+                {
+                    try { m = Scout.Pairs(league, ex, ch); scoutPairs = m; scoutPairsAt = DateTime.Now; scoutPairsLeague = league; }
+                    catch (Exception e) { Log.Write("poe2scout pairs: " + e.Message); return new List<PxPair>(); }
+                }
+                List<PxPair> l; return m.TryGetValue(id, out l) ? l.ToList() : new List<PxPair>();
+            }
+        }
         public List<PxPair> PairsNow(PxItem it)
         {
             KeyValuePair<DateTime, List<PxPair>> c;
@@ -381,12 +492,14 @@ namespace Poe2Triage
         public void Pairs(PxItem it, Dispatcher ui, Action<List<PxPair>> done)
         {
             var have = PairsNow(it); if (have != null) { done(have); return; }
-            if (it == null || string.IsNullOrEmpty(it.Dt) || string.IsNullOrEmpty(it.Ty)) { done(null); return; }
+            if (it == null) { done(null); return; }
             string league = League; double ex = Ex, ch = Chaos;
             Task.Run(() =>
             {
-                List<PxPair> res = null;
-                try
+                List<PxPair> res = FromScout(it.Id, league, ex, ch); int have0 = res.Count;
+                bool more = !string.IsNullOrEmpty(it.Dt) && !string.IsNullOrEmpty(it.Ty) && Scout.Money.Any(m => m != it.Id && res.All(x => x.Cur != m));
+                if (!more) lock (pairs) pairs[it.Id] = new KeyValuePair<DateTime, List<PxPair>>(DateTime.Now, res);
+                else try
                 {
                     string t; using (var w = Web()) t = w.DownloadString("https://poe.ninja/poe2/api/economy/exchange/current/details?league=" + Uri.EscapeDataString(league) + "&type=" + Uri.EscapeDataString(it.Ty) + "&id=" + Uri.EscapeDataString(it.Dt));
                     var j = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(t);
@@ -398,12 +511,11 @@ namespace Poe2Triage
                         object rr; if (prim != "divine" && cd.TryGetValue("rates", out rr) && rr is Dictionary<string, object> && ((Dictionary<string, object>)rr).ContainsKey("divine"))
                             primDiv = Convert.ToDouble(((Dictionary<string, object>)rr)["divine"], CultureInfo.InvariantCulture);
                     }
-                    res = new List<PxPair>();
                     object ps; if (j.TryGetValue("pairs", out ps) && ps is object[])
                         foreach (var po in (object[])ps)
                         {
                             var pd = po as Dictionary<string, object>; if (pd == null) continue;
-                            var x = new PxPair { Cur = S(pd, "id") };
+                            var x = new PxPair { Cur = S(pd, "id"), Src = "n" }; if (res.Any(y => y.Cur == x.Cur)) continue;
                             object rv; if (pd.TryGetValue("rate", out rv) && rv != null) x.Rate = Convert.ToDouble(rv, CultureInfo.InvariantCulture);
                             object vv; if (pd.TryGetValue("volumePrimaryValue", out vv) && vv != null) x.Vol = Convert.ToDouble(vv, CultureInfo.InvariantCulture) * primDiv;
                             double per = x.Cur == "divine" ? 1 : x.Cur == "exalted" ? ex : x.Cur == "chaos" ? ch : 0;   // of Cur for 1 Divine
@@ -412,7 +524,7 @@ namespace Poe2Triage
                         }
                     lock (pairs) pairs[it.Id] = new KeyValuePair<DateTime, List<PxPair>>(DateTime.Now, res);
                 }
-                catch (Exception ex2) { Log.Write("pairs " + it.Id + ": " + ex2.Message); res = null; }
+                catch (Exception ex2) { Log.Write("pairs " + it.Id + ": " + ex2.Message); if (have0 == 0) res = null; else lock (pairs) pairs[it.Id] = new KeyValuePair<DateTime, List<PxPair>>(DateTime.Now, res); }   // kept, or the page asks again and again
                 ui.BeginInvoke(new Action(() => done(res)));
             });
         }
@@ -590,7 +702,7 @@ namespace Poe2Triage
                     if (d.TryGetValue("unit", out v) && v is string) unit = Math.Max(0, Array.IndexOf(UnitKeys, (string)v));
                     if (d.TryGetValue("sell", out v) && v != null) sellId = Convert.ToString(v);
                     if (d.TryGetValue("sellCheap", out v) && v is bool) sellCheap = (bool)v;
-                    LoadCalc(d); LoadTimer(d);
+                    LoadCalc(d); LoadTimer(d); LoadWay(d); LoadMods(d);
                     if (d.TryGetValue("favs", out v) && v is object[]) foreach (var f in (object[])v) if (f != null) favs.Add(Convert.ToString(f));
                     if (d.TryGetValue("slots", out v) && v is object[])
                         slots = ((object[])v).OfType<Dictionary<string, object>>().Select(s => new PxSlot { Id = s.ContainsKey("id") ? Convert.ToString(s["id"]) : "", Q = s.ContainsKey("q") ? Math.Max(1, Convert.ToInt32(s["q"])) : 1 }).ToList();
@@ -624,7 +736,7 @@ namespace Poe2Triage
         void SnapAll(string outBase)
         {
             LoadState(); px.Load();
-            if (px.Items.Count == 0 || px.Items.Values.All(i => double.IsNaN(i.Chg)) || px.Items.Values.All(i => string.IsNullOrEmpty(i.Dt))) { bool done = false; px.Refresh(Dispatcher, () => done = true); Pump(() => done, 40000); }
+            if (px.Items.Count == 0 || px.Items.Values.All(i => double.IsNaN(i.Chg)) || px.Items.Values.All(i => string.IsNullOrEmpty(i.Src))) { bool done = false; px.Refresh(Dispatcher, () => done = true); Pump(() => done, 40000); }
             ShowOrb(); Save(outBase + "-orb.png");
             Expand(); Pump(() => false, 6000); Render(); Pump(() => false, 300); Save(outBase + "-strip.png"); if (els.Count > 0) { els[els.Count - 1].X.Visibility = Visibility.Visible; els[els.Count - 1].Badge.Visibility = Visibility.Visible; Save(outBase + "-hover.png"); els[els.Count - 1].X.Visibility = Visibility.Collapsed; }
             if (px.Leagues.Count < 2) px.Leagues = new List<string> { "Conquerors of Wraeclast", "HC Conquerors of Wraeclast", "Standard", "Hardcore", "Early Access", "HC Early Access" };   // the real list, for the picture
@@ -727,7 +839,7 @@ namespace Poe2Triage
         {
             try
             {
-                var o = new Dictionary<string, object> { { "x", Math.Round(ox, 1) }, { "y", Math.Round(oy, 1) }, { "leaguePick", px.Pick }, { "favs", favs.OrderBy(f => f).ToArray() }, { "page", page }, { "sell", sellId }, { "sellCheap", sellCheap }, { "rw", ratioWant }, { "rh", ratioHave }, { "rn", ratioN }, { "rm", ratioM }, { "rf", ratioFromHave }, { "unit", UnitKeys[unit] }, { "res", resNow }, { "resGoal", resGoal }, { "timerDown", timeDown }, { "timerMin", countDown.Goal / 60 },
+                var o = new Dictionary<string, object> { { "x", Math.Round(ox, 1) }, { "y", Math.Round(oy, 1) }, { "leaguePick", px.Pick }, { "favs", favs.OrderBy(f => f).ToArray() }, { "page", page }, { "sell", sellId }, { "sellCheap", sellCheap }, { "rw", ratioWant }, { "rh", ratioHave }, { "rn", ratioN }, { "rm", ratioM }, { "rf", ratioFromHave }, { "unit", UnitKeys[unit] }, { "res", resNow }, { "resGoal", resGoal }, { "timerDown", timeDown }, { "timerMin", countDown.Goal / 60 }, { "way", SaveWay() }, { "mods", SaveMods() },
                     { "slots", (saved ?? slots).Select(s => new Dictionary<string, object> { { "id", s.Id }, { "q", s.Q } }).ToArray() } };
                 File.WriteAllText(stateFile, new JavaScriptSerializer().Serialize(o), new UTF8Encoding(false));
             }
@@ -1116,7 +1228,7 @@ namespace Poe2Triage
                 var known = it ?? px.Extra.Values.FirstOrDefault(x => x.Name == name);   // not on poe.ninja: picture only
                 set.Add(new PxSlot { Id = known != null ? known.Id : "", Q = Math.Max(1, r.Q),
                     Note = r.New ? "ชุดรูปนี้ยังไม่เคยเจอ (ไม่อยู่ในสมุดจำ) · อ่านจากตัวหนังสือ อาจผิด: " + r.Th + " · เก็บรูปไว้ในโฟลเดอร์ runes-new แล้ว ส่งให้ Claude เพิ่มได้"
-                        : gem ? "ในเกมไม่บอกเลเวล ตั้งเป็นเลเวล 1 ไว้ · คลิกเพื่อเลือกเลเวลเอง" : it == null ? "ไม่มีการซื้อขายบน poe.ninja = 0 Div: " + r.Th
+                        : gem ? "ในเกมไม่บอกเลเวล ตั้งเป็นเลเวล 1 ไว้ · คลิกเพื่อเลือกเลเวลเอง" : it == null ? "ไม่มีการซื้อขายบน poe2scout / poe.ninja = 0 Div: " + r.Th
                         : r.Alt != null ? "อ่านชื่อไม่ชัด อาจเป็น " + r.Alt + " · คลิกเพื่อเลือกเอง" : null,
                     Unsure = r.Alt != null || known == null || r.New });
             }
@@ -1126,7 +1238,7 @@ namespace Poe2Triage
         }
         void RestoreSet() { if (saved == null) return; slots = saved; saved = null; ClosePick(); Expand(); }
 
-        public void Maybe() { if (!px.Busy && ((DateTime.Now - px.At).TotalMinutes > 30 || (px.Items.Count > 0 && (px.Items.Values.All(i => string.IsNullOrEmpty(i.Dt)) || px.Items.Values.All(i => double.IsNaN(i.Vol)))) || (px.PricesLeague != null && px.PricesLeague != px.League))) Refresh(); }
+        public void Maybe() { if (!px.Busy && ((DateTime.Now - px.At).TotalMinutes > 30 || (px.Items.Count > 0 && px.Items.Values.All(i => string.IsNullOrEmpty(i.Src))) || (px.PricesLeague != null && px.PricesLeague != px.League))) Refresh(); }
         public Action PricesNew;   // fresh prices are in (the card by the mouse redraws itself)
         void Refresh() { px.Refresh(Dispatcher, () => { if (open && !calc) Render(); LeagueLook(); if (PricesNew != null) PricesNew(); }); Status(); }
 
@@ -1326,8 +1438,8 @@ namespace Poe2Triage
                     var l2 = "ชิ้นละ " + M(one) + " " + UL; if (qn > 1) l2 += " · " + qn + " ชิ้น = " + M(val[k]) + " " + UL;
                     l2 += Un != 0 ? " (≈ " + PriceData.Div(val[k]) + " Div)" : " (≈ " + PriceData.Fmt(val[k] * px.Ex) + " Ex)";
                     tp.Children.Add(T(l2, 12.5, "#F3E9DC"));
-                    if (gr != null) tp.Children.Add(T("ราคาจากหน้าค้าเงินตราในเกม " + gr.At.ToString("HH:mm") + " (อัตรา " + gr.Rate + " กับ " + gr.Have + ") · poe.ninja ว่า " + M(e.It.V) + " " + UL + " · ใช้ราคาในเกม " + PriceData.GameHours + " ชม.", 12, "#D9C38A"));
-                    if (!double.IsNaN(e.It.Chg)) tp.Children.Add(T("poe.ninja 7 วัน: " + (e.It.Chg >= 0 ? "ขึ้น " : "ลง ") + PriceData.Fmt(Math.Abs(e.It.Chg)) + "%", 12, e.It.Chg >= 0 ? "#7BD88F" : "#E8787A"));
+                    if (gr != null) tp.Children.Add(T("ราคาจากหน้าค้าเงินตราในเกม " + gr.At.ToString("HH:mm") + " (อัตรา " + gr.Rate + " กับ " + gr.Have + ") · " + PriceData.SrcName(e.It) + " ว่า " + M(e.It.V) + " " + UL + " · ใช้ราคาในเกม " + PriceData.GameHours + " ชม.", 12, "#D9C38A"));
+                    if (!double.IsNaN(e.It.Chg)) tp.Children.Add(T(PriceData.SrcName(e.It) + " 7 วัน: " + (e.It.Chg >= 0 ? "ขึ้น " : "ลง ") + PriceData.Fmt(Math.Abs(e.It.Chg)) + "%", 12, e.It.Chg >= 0 ? "#7BD88F" : "#E8787A"));
                     if (slots[e.I].Note != null) tp.Children.Add(T(slots[e.I].Note, 12, "#EFCF6A"));
                     tp.Children.Add(T("ลูกกลิ้ง = เพิ่ม/ลด · คลิกเลขมุมรูป = พิมพ์ · คลิก = เปลี่ยน · ✕ หรือคลิกขวา = เอาออก", 11, "#8A8F9A"));
                     e.Tip.Content = tp;
@@ -1338,7 +1450,7 @@ namespace Poe2Triage
                     // not on poe.ninja = nobody trades it = 0 Div (owner 22 Dec)
                     bool none = px.Items.Count > 0 && px.Any(slots[e.I].Id) != null;
                     e.Price.Text = !string.IsNullOrEmpty(slots[e.I].Id) && px.Items.Count == 0 ? "…" : none ? "0" : "เลือก"; e.Price.Foreground = B(none ? "#B9AD9C" : "#6F6A66"); e.Price.FontWeight = FontWeights.Normal;
-                    Highlight(e, false); e.Tip.Content = slots[e.I].Note ?? (none ? "ไม่มีการซื้อขายบน poe.ninja ในลีก " + px.League + " = 0 " + U : "คลิกเพื่อเลือกของ");
+                    Highlight(e, false); e.Tip.Content = slots[e.I].Note ?? (none ? "ไม่มีการซื้อขายบน poe2scout / poe.ninja ในลีก " + px.League + " = 0 " + U : "คลิกเพื่อเลือกของ");
                 }
             }
         }
@@ -1405,14 +1517,14 @@ namespace Poe2Triage
                 string cn; CurName.TryGetValue(x.Cur, out cn);
                 var nm = T((cn ?? x.Cur).Replace(" Orb", ""), 12.5, fg, fw); nm.VerticalAlignment = VerticalAlignment.Center; cell.Children.Add(nm);
                 if (x.Vol < 1) { var few = T("  แลกกันน้อย", 10, "#E8A060"); few.VerticalAlignment = VerticalAlignment.Center; cell.Children.Add(few); }
-                cell.ToolTip = (buy ? "ซื้อ 1 ชิ้น จ่าย " : "ขาย 1 ชิ้น ได้ ") + PriceData.Div(x.Rate) + " " + (cn ?? x.Cur) + (x.Vol >= 1 ? " · แลกกัน ≈ " + M(x.Vol) + " " + U : " · แลกกันน้อยมาก เชื่อได้น้อย");
+                cell.ToolTip = (buy ? "ซื้อ 1 ชิ้น จ่าย " : "ขาย 1 ชิ้น ได้ ") + PriceData.Div(x.Rate) + " " + (cn ?? x.Cur) + (x.Vol >= 1 ? " · แลกกัน ≈ " + M(x.Vol) + " " + U : " · แลกกันน้อยมาก เชื่อได้น้อย") + (x.Src == "s" ? " · จาก poe2scout 1 ชม. ล่าสุด" : " · จาก poe.ninja");
                 put(cell, r, 1);
                 var got = T(PriceData.Div(x.Rate), 12.5, fg, fw); got.HorizontalAlignment = HorizontalAlignment.Right; got.VerticalAlignment = VerticalAlignment.Center; got.Margin = new Thickness(14, 0, 0, 0); put(got, r, 2);
                 var dv = T(M(x.Div) + " " + U, 12.5, fg, fw); dv.HorizontalAlignment = HorizontalAlignment.Right; dv.VerticalAlignment = VerticalAlignment.Center; dv.Margin = new Thickness(14, 0, 0, 0); put(dv, r, 3);
             }
             var body = new DockPanel(); DockPanel.SetDock(side, Dock.Left); body.Children.Add(side); body.Children.Add(tb);
             sellBox.Children.Add(body);
-            if (note == null) note = real.Count == 0 ? "poe.ninja ยังไม่มีคนแลกของชิ้นนี้กับ Divine / Exalted / Chaos ในลีก " + px.League : "จาก poe.ninja · ลีก " + px.League;
+            if (note == null) note = real.Count == 0 ? "ยังไม่มีคนแลกของชิ้นนี้กับ Divine / Exalted / Chaos ในลีก " + px.League : "จาก " + string.Join(" + ", real.Select(x => x.Src == "s" ? "poe2scout (1 ชม. ล่าสุด)" : "poe.ninja").Distinct()) + " · ลีก " + px.League;
             var nt = T(note, 10, it != null && ps != null && real.Count == 0 ? "#E8A060" : "#5E636D"); nt.TextWrapping = TextWrapping.Wrap; nt.Margin = new Thickness(0, 6, 0, 0);
             sellBox.Children.Add(nt);
         }
@@ -1431,7 +1543,7 @@ namespace Poe2Triage
         {
             if (sellBox == null) return;
             if (sellBox.Children.Count > 0) sellBox.Children.RemoveAt(sellBox.Children.Count - 1);
-            sellBox.Children.Add(T("ดึงอัตราแลกจาก poe.ninja ไม่ได้ (เน็ตหลุด?) · กด ↻ ลองใหม่", 10.5, "#E8A060"));
+            sellBox.Children.Add(T("ดึงอัตราแลกไม่ได้ (เน็ตหลุด?) · กด ↻ ลองใหม่", 10.5, "#E8A060"));
         }
         // ---------- page 3: Simplifying Ratios (owner 19 Dec, design 2 of 6): what is wanted | what is given, as the game's ค้าเงินตรา window.
         // The game takes whole numbers only, so the rate becomes its lowest whole ratio: the decimals moved away (× 10^n), then ÷ the
@@ -1595,7 +1707,7 @@ namespace Poe2Triage
                 double rr = vw / vh;   // have for 1 wanted
                 if (rr >= 1) { L = "1"; R = Math.Round(rr, 2).ToString("0.##", c); } else { L = Math.Round(1 / rr, 2).ToString("0.##", c); R = "1"; }
                 if (R == "0" || L == "0") { say("–", "ราคาต่างกันมากเกินไป"); return; }
-                from = px.GameOf(w) != null || px.GameOf(h) != null ? "ราคาในเกม + poe.ninja" : "poe.ninja";
+                from = px.GameOf(w) != null || px.GameOf(h) != null ? "ราคาในเกม + " + PriceData.SrcName(px.GameOf(w) != null ? h : w) : PriceData.SrcName(w) == PriceData.SrcName(h) ? PriceData.SrcName(w) : "poe2scout + poe.ninja";
             }
             long a, b;
             if (!Lowest(L, R, out a, out b)) { say("–", "อ่านอัตรา " + L + " : " + R + " ไม่ได้"); return; }
@@ -1675,12 +1787,12 @@ namespace Poe2Triage
                 double vol = double.IsNaN(it.Vol) ? 0 : it.Vol;
                 if (low) sp.Children.Add(T("ยอดแลก ≈ " + M(vol) + " " + U, 10.5, "#E8A060"));
                 var tip = new StackPanel(); tip.Children.Add(ItemNames(it, 14));
-                tip.Children.Add(T("ราคากลาง " + M(px.Val(it)) + " " + U + " · ยอดแลกบน poe.ninja ≈ " + M(vol) + " " + U, 11.5, "#8A8F99"));
+                tip.Children.Add(T("ราคากลาง " + M(px.Val(it)) + " " + U + " · ยอดแลกบน " + (it.Src == "s" ? "poe2scout (วันนี้ + เมื่อวาน)" : "poe.ninja") + " ≈ " + M(vol) + " " + U, 11.5, "#8A8F99"));
                 cell.ToolTip = tip;
                 dp.Children.Add(sp); cell.Child = dp; grid.Children.Add(cell);
             }
             if (shown.Count > 0) rankBox.Children.Add(grid);
-            string foot = low ? "ยอดแลกน้อยสุดก่อน · ของบน poe.ninja ทั้งหมด " + top.Count + " ชนิด" + (words.Length == 0 ? " · แสดง " + Math.Min(LowShow, top.Count) + " อันดับแรก" : "")
+            string foot = low ? "ยอดแลกน้อยสุดก่อน · ของทั้งหมด " + top.Count + " ชนิด" + (words.Length == 0 ? " · แสดง " + Math.Min(LowShow, top.Count) + " อันดับแรก" : "")
                               : "เงินตราทั้งหมด " + top.Count + " ชนิด";
             if (words.Length > 0) foot = "เจอ " + Enumerable.Range(0, top.Count).Count(k => Finds(top[k], words)) + (low && shown.Count >= LowShow ? " (แสดง " + LowShow + ")" : "") + " · " + foot;
             var cnt = T(foot, 10.5, "#6E737D"); cnt.Margin = new Thickness(0, 4, 0, 0); rankBox.Children.Add(cnt);

@@ -615,6 +615,9 @@ namespace Poe2Triage
                         // the Thai reader decides, below
                         if (!tail && same.Count > 0 && pool.Any(c => ThaiEnd(c))) tailUnsure = true;
                         else if (same.Count > 0) pool = same;
+                        // every name left differs only in its Thai end ("Jeweller's Orb ชั้นต่ำ / ชั้นสูง / ไร้ที่ติ", there is no plain one): the
+                        // width alone took ชั้นต่ำ for ไร้ที่ติ (owner's picture 27 Dec) -> the Thai reader decides here too
+                        if (pool.Where(c => ThaiEnd(c)).Select(c => c.En).Distinct().Count() > 1) tailUnsure = true;
                     }
                 }
                 // the book has several rewards for these icons (e.g. one gem at levels 5–18): only those
@@ -659,6 +662,8 @@ namespace Poe2Triage
                 { if (log != null) log.AppendLine("bar y " + b[0] + " thai \"" + read + "\" = a skill gem, skipped"); if (row.Note != null) row.Note.Outcome = "-gem"; continue; }
                 // "มนต์มณีไหลเวียน (เลเวล 20)", "หินสกิลหยาบ (เลเวล 20)": the level off before matching the name, back on the reward after
                 // (owner's picture 22 Dec: with "(เลเวล 20)" on, no name was close and the width guess gave Warding Rune / Fenumus' Rune …)
+                // the reader may write the level in Thai digits ("๒๐"): \d takes them, int.Parse does not and the whole scan fell over (27 Dec)
+                if (!string.IsNullOrEmpty(read)) read = new string(read.Select(ch => ch >= '\u0E50' && ch <= '\u0E59' ? (char)('0' + (ch - '\u0E50')) : ch).ToArray());
                 int level = 0;
                 if (!string.IsNullOrEmpty(read))
                 {

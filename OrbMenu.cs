@@ -112,20 +112,6 @@ namespace Poe2Triage
             var im = new Image { Source = b, Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality); return im;
         }
-        // four corner brackets round a picture (owner's icon, 18 Dec)
-        static UIElement CaptureIcon(double size)
-        {
-            var ink = B("#FFD6CFC2"); var c = new Canvas { Width = 24, Height = 24 };
-            c.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("M4,9 V7 A3,3 0 0 1 7,4 H9 M15,4 H17 A3,3 0 0 1 20,7 V9 M20,15 V17 A3,3 0 0 1 17,20 H15 M9,20 H7 A3,3 0 0 1 4,17 V15"), Stroke = ink, StrokeThickness = 2.2, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
-            c.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse("F0 M9.8,8 H14.2 A1.8,1.8 0 0 1 16,9.8 V14.2 A1.8,1.8 0 0 1 14.2,16 H9.8 A1.8,1.8 0 0 1 8,14.2 V9.8 A1.8,1.8 0 0 1 9.8,8 Z M9.3,14.6 L11.3,12.3 L12.4,13.4 L13.8,11.6 L14.8,12.9 V14.6 Z"), Fill = ink });
-            return new Viewbox { Width = size, Height = size, Child = c };
-        }
-        static UIElement WatchIcon(double size)
-        {
-            var c = new Canvas { Width = 24, Height = 24 };
-            c.Children.Add(Stroke("M4.5,13.5 A7.5,7.5 0 1 1 19.5,13.5 A7.5,7.5 0 1 1 4.5,13.5 M12,13.5 V9.5 M9.5,3 H14.5 M18,6.5 L19.5,8", B("#FFD6CFC2"), 1.9));
-            return new Viewbox { Width = size, Height = size, Child = c };
-        }
         static System.Windows.Shapes.Path Stroke(string d, Brush ink, double w)
         {
             return new System.Windows.Shapes.Path { Data = Geometry.Parse(d), Stroke = ink, StrokeThickness = w, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
@@ -135,14 +121,18 @@ namespace Poe2Triage
             return new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = B("#FFB33A3A"), Child = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L5,5 M5,0 L0,5"), Stroke = Brushes.White, StrokeThickness = 1.4,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         }
+        internal Action Restart;
         UIElement MenuRows()
         {
+            PreloadMods();
             var sp = new StackPanel();
             sp.Children.Add(MenuRow(MenuPic("divine", 17), "Currency", Expand));
-            sp.Children.Add(MenuRow(CaptureIcon(17), "Capture", () => MenuPage(CaptureRows(), false)));
+            sp.Children.Add(MenuRow(MenuPic("capture", 18), "Capture", () => MenuPage(CaptureRows(), false)));
             sp.Children.Add(MenuRow(MenuPic("element", 16), "Elemental Calculator", ShowCalc));
-            sp.Children.Add(MenuRow(WatchIcon(17), "Timer", ShowTimer));
-            sp.Children.Add(MenuRow(Glyph("\uE713", 14), "Item Rating Setup", () => { CloseMenu(); if (OpenSettings != null) OpenSettings(); }));
+            sp.Children.Add(MenuRow(MenuPic("timer", 18), "Timer", ShowTimer));
+            sp.Children.Add(MenuRow(MenuPic("waystone", 20), "Waystone Regex", ShowWay));
+            sp.Children.Add(MenuRow(MenuPic("mods", 18), "Item Mods", ShowMods));
+            sp.Children.Add(MenuRow(MenuPic("rating", 18), "Item Rating Setup", () => { CloseMenu(); if (OpenSettings != null) OpenSettings(); }));
             sp.Children.Add(MenuRow(ExitIcon(), "Exit", () => MenuPage(ExitAsk(), true)));
             return sp;
         }
@@ -161,9 +151,11 @@ namespace Poe2Triage
         UIElement ExitAsk()
         {
             var cs = new StackPanel { Margin = new Thickness(7, 3, 5, 5) };
-            cs.Children.Add(T("ปิดโปรแกรม POE2Triage?", 12.5, "#FFFFFF"));
+            cs.Children.Add(T(Restart != null ? "ปิด หรือเปิดโปรแกรมใหม่?" : "ปิดโปรแกรม POE2Triage?", 12.5, "#FFFFFF"));
             var bs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
             bs.Children.Add(Btn("ปิดเลย", "#FFB33A3A", "#FFFFFF", () => quit()));
+            // owner 29 Dec: close and open again, which is also when a friend's copy looks for a newer version
+            if (Restart != null) { var re = Btn("รีสตาร์ท", "#FF1F4E6B", "#FFFFFF", () => { if (saveT.IsEnabled) { saveT.Stop(); SaveState(); } Restart(); }); re.Margin = new Thickness(6, 0, 0, 0); re.Tag = "restart"; re.ToolTip = "ปิดแล้วเปิดใหม่ทันที · ถ้ามีรุ่นใหม่จะอัปเดตให้เอง"; bs.Children.Add(re); }
             var no = Btn("ไม่ปิด", "#FF262A33", "#DDDDDD", CloseMenu); no.Margin = new Thickness(6, 0, 0, 0); bs.Children.Add(no);
             cs.Children.Add(bs); return cs;
         }
@@ -195,7 +187,7 @@ namespace Poe2Triage
         // the small cards (calculator, timer) take the orb's place in this window; calc = one of them is showing, not the strip
         void StartCard()
         {
-            KillPops(); HideTip(); StopRing(); open = true; calc = true; root.Children.Clear();
+            KillPops(); HideTip(); StopRing(); open = true; calc = true; modsOn = false; root.Children.Clear();
             var wa = SystemParameters.WorkArea; up = oy + Orb / 2 > wa.Top + wa.Height / 2;
         }
         static Border SmallCard()
@@ -414,6 +406,7 @@ namespace Poe2Triage
             var r = new RenderTargetBitmap((int)(s * z * 4), (int)(s * z * 2 + 80), 96, 96, PixelFormats.Pbgra32); r.Render(sheet); SavePng(r, outBase + "-ring.png");
             log.AppendLine("one frame of the fire: " + (paint / 8).ToString("0.00") + " ms");
             int k = 0;
+            int restarts = 0; Restart = () => restarts++;
             foreach (var body in new[] { MenuRows(), CaptureRows(), ExitAsk() })
             {
                 var h = new Grid { Margin = new Thickness(-7, -3, -5, -5) }; h.Children.Add(body);
@@ -440,7 +433,8 @@ namespace Poe2Triage
             lastClick = DateTime.MinValue; OrbClick(); Pump(() => false, 90); OrbClick(); check("two quick clicks: the strip, no menu", open && !MenuOpen); Pump(() => false, 400); check("  and no menu later", open && !MenuOpen); Collapse();
             lastClick = DateTime.MinValue; OrbClick(); Pump(() => MenuOpen, 600); Pump(() => false, 700); OrbClick(); check("a click on the open menu's orb closes it", !MenuOpen && !open); Pump(() => false, 400); check("  and it stays closed", !MenuOpen);
             OpenMenu(); Pump(() => !MenuOpen, 3000); check("the mouse is elsewhere: the menu goes by itself", !MenuOpen);
-            MenuPage(ExitAsk(), true); Pump(() => !MenuOpen, 2000); check("the exit question waits", MenuOpen); CloseMenu();
+            MenuPage(ExitAsk(), true); Pump(() => !MenuOpen, 2000); check("the exit question waits", MenuOpen);
+            { var re = Tagged<Border>(menuHost, "restart"); check("the restart button is there", re != null); if (re != null) { ratioN = 77; SaveSoon(); re.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent }); check("a click restarts, after what was changed is saved", restarts == 1 && !saveT.IsEnabled && File.ReadAllText(stateFile).Contains("\"rn\":77")); } } CloseMenu();
             OpenMenu(); ShowCalc(); check("calculator from the menu", open && calc && !MenuOpen); Refresh(); Pump(() => !px.Busy, 15000); Pump(() => false, 300); check("fresh prices while it is open: no harm", calc);
             resNow = new[] { -17, -58, -28, 23 }; resGoal = 75; SaveState(); resNow = new int[4]; resGoal = 10; LoadState(); check("numbers remembered", string.Join(",", resNow) == "-17,-58,-28,23" && resGoal == 75); ox = oy = -20000;
             Expand(); check("strip after the calculator", open && !calc); Collapse(); TestTimer(check, outBase); Hide();

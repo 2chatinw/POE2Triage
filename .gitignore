@@ -24,3 +24,5 @@
 !/test/runes/book-public/
 !/test/runes/book-labels.txt
 !/test/runes/expected.txt
+# raw pages of other sites used for the rating: stay here, only the scripts and the result (data/market.json) go up
+/tools/rating/*.json

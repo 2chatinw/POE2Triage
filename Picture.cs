@@ -92,11 +92,26 @@ namespace Poe2Triage
             new PicWin(src, scale, wa.Left / scale + (wa.Width / scale - w * z) / 2, wa.Top / scale + (wa.Height / scale - h * z) / 2, z).Show();
             return true;
         }
+        // the copy button (owner 27 Dec): PNG for the apps that take it (keeps see-through parts) + a plain picture on white for the rest
+        public static WF.DataObject Pack(BitmapSource pic)
+        {
+            var png = new MemoryStream(); var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(pic)); enc.Save(png);
+            var flat = new SD.Bitmap(pic.PixelWidth, pic.PixelHeight, SD.Imaging.PixelFormat.Format24bppRgb);
+            png.Position = 0;
+            using (var b = new SD.Bitmap(png)) using (var g = SD.Graphics.FromImage(flat))
+            {
+                g.Clear(SD.Color.White); g.InterpolationMode = SD.Drawing2D.InterpolationMode.NearestNeighbor; g.PixelOffsetMode = SD.Drawing2D.PixelOffsetMode.Half;
+                g.DrawImage(b, new SD.Rectangle(0, 0, flat.Width, flat.Height), 0, 0, b.Width, b.Height, SD.GraphicsUnit.Pixel);
+            }
+            png = new MemoryStream(png.ToArray());   // a stream at its start
+            var d = new WF.DataObject(); d.SetData("PNG", false, png); d.SetData(WF.DataFormats.Bitmap, true, flat);
+            return d;
+        }
     }
 
     static class PicTest
     {
-        public static void Run(string img, string outBase)
+        public static void Run(string img, string outBase, bool clip = false)
         {
             var bi = new BitmapImage(); bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.UriSource = new Uri(System.IO.Path.GetFullPath(img)); bi.EndInit(); bi.Freeze();
             var crop = new CroppedBitmap(bi, new Int32Rect(1135, 0, 530, 370)); crop.Freeze();
@@ -115,6 +130,17 @@ namespace Poe2Triage
             w.Undo(); Pump(300); Save(w, outBase + "-pic-undo3.png");             // the crop: the whole picture, in place
             w.Redo(); w.Redo(); Pump(300); Save(w, outBase + "-pic-redo.png");    // the crop and the red stroke again
             w.EndPen(); Pump(200); Save(w, outBase + "-pic-bar.png");
+            // the copy (27 Dec): the part shown + the strokes, at the picture's own pixels; while cropping: what is inside the frame
+            SavePng(w.Picture(), outBase + "-copy.png");
+            w.BeginCrop(); w.SetCrop(new Rect(0.5, 0.5, 0.25, 0.25)); Pump(200); SavePng(w.Picture(), outBase + "-copy-cropping.png");
+            if (clip)   // really through the clipboard: only on a window station of its own, never on the owner's
+            {
+                w.Bar.DoCopy(); Pump(200); Save(w, outBase + "-pic-copied.png");
+                using (var im = WF.Clipboard.GetImage()) im.Save(outBase + "-clip.png", SD.Imaging.ImageFormat.Png);
+                using (var ms = (MemoryStream)WF.Clipboard.GetData("PNG")) File.WriteAllBytes(outBase + "-clip-png.png", ms.ToArray());
+                Pump(1500); Save(w, outBase + "-pic-copied-after.png");
+            }
+            w.EndCrop(false); Pump(200);
             w.SetOp(0.6); w.SetThrough(true); w.Bar.Toggle(); Pump(300); Save(w, outBase + "-pic-hidden.png");
             w.Close();
         }
@@ -123,6 +149,7 @@ namespace Poe2Triage
             var end = DateTime.Now.AddMilliseconds(ms);
             while (DateTime.Now < end) { var f = new DispatcherFrame(); Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => f.Continue = false)); Dispatcher.PushFrame(f); System.Threading.Thread.Sleep(10); }
         }
+        static void SavePng(BitmapSource b, string f) { var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(b)); using (var st = File.Create(f)) enc.Save(st); }
         static BitmapSource Shot(FrameworkElement e) { var r = new RenderTargetBitmap((int)Math.Ceiling(e.ActualWidth), (int)Math.Ceiling(e.ActualHeight), 96, 96, PixelFormats.Pbgra32); r.Render(e); return r; }
         static void Save(PicWin w, string f)
         {
@@ -204,6 +231,7 @@ namespace Poe2Triage
     class PicWin : Window
     {
         readonly double w0, h0;   // the picture at 100%, DIPs
+        readonly BitmapSource src;
         double zoom; public double Op = 1; public bool Through, BarOn = true;
         readonly Border frame; PicBar bar; IntPtr hwnd;
         // cropping (owner 19 Dec, option 1 of the crop design): the part shown, as fractions of the picture; Cropping = the crop
@@ -221,7 +249,7 @@ namespace Poe2Triage
 
         public PicWin(BitmapSource src, double scale, double x, double y, double z)
         {
-            w0 = src.PixelWidth / scale; h0 = src.PixelHeight / scale; zoom = z;
+            this.src = src; w0 = src.PixelWidth / scale; h0 = src.PixelHeight / scale; zoom = z;
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             ResizeMode = ResizeMode.NoResize; SizeToContent = SizeToContent.WidthAndHeight; UseLayoutRounding = true; Left = x; Top = y; Title = "ภาพ POE2Triage";
             brush = new ImageBrush(src) { Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.RelativeToBoundingBox }; RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
@@ -331,6 +359,35 @@ namespace Poe2Triage
             Rect a = forward ? st.From : st.To, b = forward ? st.To : st.From;
             crop = b; Left += (b.X - a.X) * w0 * zoom; Top += (b.Y - a.Y) * h0 * zoom;   // the whole picture stays where it is
             Resize();
+        }
+        // what the copy button copies: the part shown (while cropping: inside the frame) with the strokes, at the picture's own
+        // pixels whatever the zoom and the opacity
+        public BitmapSource Picture()
+        {
+            var v = Cropping ? sel : crop; int W = src.PixelWidth, H = src.PixelHeight;
+            int x = Math.Max(0, Math.Min(W - 1, (int)Math.Round(v.X * W))), y = Math.Max(0, Math.Min(H - 1, (int)Math.Round(v.Y * H)));
+            int w = Math.Max(1, Math.Min(W - x, (int)Math.Round(v.Right * W) - x)), h = Math.Max(1, Math.Min(H - y, (int)Math.Round(v.Bottom * H) - y));
+            var part = new CroppedBitmap(src, new Int32Rect(x, y, w, h));
+            var dv = new DrawingVisual(); RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.NearestNeighbor);
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawImage(part, new Rect(0, 0, w, h));
+                dc.PushTransform(new MatrixTransform(W / w0, 0, 0, H / h0, -x, -y));
+                foreach (Polyline l in ink.Children)
+                {
+                    var g = new StreamGeometry();
+                    using (var c = g.Open()) { c.BeginFigure(l.Points[0], false, false); c.PolyLineTo(l.Points.Skip(1).ToList(), true, true); }
+                    dc.DrawGeometry(null, new Pen(l.Stroke, l.StrokeThickness) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, g);
+                }
+                dc.Pop();
+            }
+            var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32); rtb.Render(dv); rtb.Freeze();
+            return rtb;
+        }
+        public bool Copy()
+        {
+            try { WF.Clipboard.SetDataObject(Pics.Pack(Picture()), true, 8, 25); return true; }   // the game may hold the clipboard a moment
+            catch (Exception ex) { Log.Write("copy picture: " + ex.Message); return false; }
         }
         public void FullPicture() { sel = new Rect(0, 0, 1, 1); if (Cropping) LayoutOver(); }
         public void SetCrop(Rect r) { sel = r; if (Cropping) LayoutOver(); }   // --test-pic
@@ -452,11 +509,12 @@ namespace Poe2Triage
         const string IThru = "M10,10 v11 l3,-3 l2,4 l2,-1 l-2,-4 h4 z", ICrop = "M6,2 v14 a2,2 0 0 0 2,2 h14 M18,22 V8 a2,2 0 0 0 -2,-2 H2",
             IPen = "M4,20 l4,-1 L19,8 l-3,-3 L5,16 z M14,7 l3,3", IUndo = "M9,14 L4,9 l5,-5 M4,9 h11 a5,5 0 0 1 0,10 h-3", IRedo = "M15,14 l5,-5 l-5,-5 M20,9 H9 a5,5 0 0 0 0,10 h3",
             IDrop = "M12,3 c-4,5 -6,8 -6,11 a6,6 0 0 0 12,0 c0,-3 -2,-6 -6,-11 z", IDropHalf = "M12,20 a6,6 0 0 1 -6,-6 c0,-3 2,-6 6,-11 z",
-            ICheck = "M5,12 l5,5 L19,7", IFull = "M4,9 V4 h5 M15,4 h5 v5 M20,15 v5 h-5 M9,20 H4 v-5", ISize = "M5,19 L19,5";
+            ICheck = "M5,12 l5,5 L19,7", IFull = "M4,9 V4 h5 M15,4 h5 v5 M20,15 v5 h-5 M9,20 H4 v-5", ISize = "M5,19 L19,5",
+            ICopy = "M9,9 h11 v11 h-11 z M5,15 H4 V4 h11 v1", INo = "M6,6 L18,18 M18,6 L6,18";
 
         class IconBtn : Border
         {
-            readonly Canvas cv; bool on, off;
+            readonly Canvas cv; bool on, off; DispatcherTimer back;
             public IconBtn(string data, string tip, bool dashBox = false, string filled = null)
             {
                 Width = 28; Height = 26; CornerRadius = new CornerRadius(6); BorderThickness = new Thickness(1); Cursor = Cursors.Hand; ToolTip = tip; VerticalAlignment = VerticalAlignment.Center; Margin = new Thickness(1, 0, 1, 0);
@@ -471,6 +529,16 @@ namespace Poe2Triage
                 Paint();
             }
             public void Set(bool isOn, bool isOff) { on = isOn; off = isOff; Cursor = off ? null : Cursors.Hand; Paint(); }
+            // another icon for a moment (copied ✓ / failed ✕), then the button's own again
+            public void Flash(string data, bool good)
+            {
+                var p = (Path)cv.Children[cv.Children.Count - 1];
+                if (back != null) back.Stop(); else Tag = p.Data;
+                p.Data = Geometry.Parse(data); on = good; Paint();
+                back = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+                back.Tick += delegate { back.Stop(); back = null; p.Data = (Geometry)Tag; on = false; Paint(); };
+                back.Start();
+            }
             void Paint()
             {
                 string c = off ? "#FF4A4F5A" : on ? "#FFEFCF6A" : "#FFC9CED8";
@@ -511,6 +579,11 @@ namespace Poe2Triage
         static void AddL(DockPanel d, params FrameworkElement[] es) { foreach (var e in es) { DockPanel.SetDock(e, Dock.Left); d.Children.Add(e); } }
         static void AddR(DockPanel d, params FrameworkElement[] es) { foreach (var e in es) { DockPanel.SetDock(e, Dock.Right); d.Children.Add(e); } }
 
+        // the copy button (owner 27 Dec), in the usual bar and in the crop bar: ✓ for a moment = the picture is on the clipboard
+        readonly List<IconBtn> copyBtns = new List<IconBtn>();
+        IconBtn CopyBtn(string tip) { var b = new IconBtn(ICopy, tip); b.MouseLeftButtonUp += delegate { DoCopy(); }; copyBtns.Add(b); return b; }
+        public void DoCopy() { bool ok = pic.Copy(); foreach (var b in copyBtns) b.Flash(ok ? ICheck : INo, ok); }
+
         public PicBar(PicWin pic)
         {
             this.pic = pic; new TipHost(this);   // our tooltips: WPF's fell behind (23 Dec)
@@ -529,7 +602,7 @@ namespace Poe2Triage
             ar.Children.Add(arrowBtn); col.Children.Add(ar);
             barBox = new Border { Background = Look.B("#FF161A22"), BorderBrush = Look.B("#FF3A3F4A"), BorderThickness = new Thickness(1, 0, 1, 1), CornerRadius = new CornerRadius(0, 0, 8, 8), Padding = new Thickness(6, 5, 8, 6) };
 
-            // the usual bar: ✕ | through, crop, pen | opacity
+            // the usual bar: ✕ | through, crop, pen, copy | opacity
             dp = new DockPanel();
             thru = new IconBtn(IThru, "คลิกทะลุ: เมาส์ผ่านภาพไปที่เกม (ลาก/ซูมภาพไม่ได้จนกว่าจะปิด)", true);
             thru.MouseLeftButtonUp += delegate { pic.SetThrough(!pic.Through); Look_(); };
@@ -540,16 +613,16 @@ namespace Poe2Triage
             var drop = new IconBtn(IDrop, "ความทึบของภาพ", false, IDropHalf); drop.Cursor = null; drop.Width = 22;
             opText = T("100%", 12, "#FFF3E9DC"); opText.Width = 36; opText.TextAlignment = TextAlignment.Right;
             op = new Slider(() => (pic.Op - 0.1) / 0.9, v => { SetOp(v > 1.5 ? v : 0.1 + 0.9 * v); }, 0.05 / 0.9);
-            AddL(dp, CloseBtn(pic), Sep(), thru, cropBtn, penBtn, Sep(), drop);
+            AddL(dp, CloseBtn(pic), Sep(), thru, cropBtn, penBtn, CopyBtn("คัดลอกภาพ: เอาไปวางที่อื่นได้เลย (Ctrl+V)"), Sep(), drop);
             AddR(dp, opText); dp.Children.Add(op);
 
-            // while cropping: ✕ | crop (lit) hint … full picture, ✓
+            // while cropping: ✕ | crop (lit) hint … copy, full picture, ✓
             dpCrop = new DockPanel();
             var cropOn = new IconBtn(ICrop, "กำลังครอบภาพ"); cropOn.Set(true, false); cropOn.Cursor = null;
             var full = new IconBtn(IFull, "คืนภาพเต็ม: กรอบกลับเป็นทั้งภาพ"); full.MouseLeftButtonUp += delegate { pic.FullPicture(); };
             var done = new IconBtn(ICheck, "เสร็จ: ครอบตามกรอบ (หรือดับเบิลคลิกในกรอบ)"); done.Set(true, false); done.MouseLeftButtonUp += delegate { pic.EndCrop(true); };
             AddL(dpCrop, CloseBtn(pic), Sep(), cropOn);
-            AddR(dpCrop, done, full);
+            AddR(dpCrop, done, full, CopyBtn("คัดลอกเฉพาะในกรอบ: เอาไปวางที่อื่นได้เลย (Ctrl+V)"));
             var hint = T("ลากจุดรอบภาพเข้ามา", 12, "#FFA9AEB8"); hint.Margin = new Thickness(6, 0, 4, 0); hint.TextTrimming = TextTrimming.CharacterEllipsis;
             dpCrop.Children.Add(hint);
 
@@ -615,10 +688,10 @@ namespace Poe2Triage
             undoBtn.Set(false, !pic.CanUndo); redoBtn.Set(false, !pic.CanRedo);
             for (int i = 0; i < dots.Children.Count; i++) ((Ellipse)((Grid)dots.Children[i]).Children[0]).Stroke = Look.B(i == Pics.PenColor ? "#FFEFCF6A" : "#00000000");
         }
-        // the arrow sits over the picture's bottom-left; the bar right under the picture, at least 300 wide (the pen's bar: 470)
+        // the arrow sits over the picture's bottom-left; the bar right under the picture, at least 330 wide (the pen's bar: 470)
         public void Place(double l, double t, double w, double h)
         {
-            Width = Math.Max(w, pic.Drawing ? 470 : 300); Left = l; Top = t + h - ArrowH;
+            Width = Math.Max(w, pic.Drawing ? 470 : 330); Left = l; Top = t + h - ArrowH;
         }
     }
 }

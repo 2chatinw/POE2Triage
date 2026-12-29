@@ -1,0 +1,6 @@
+// pics.json (listpics.py) -> pics/*.png : small png, because WPF on Windows 10 cannot read webp. Needs sharp: node fetchpics.js <folder of node_modules/sharp>
+const fs=require('fs'),sharp=require(process.argv[2]);const J=JSON.parse(fs.readFileSync('pics.json'));fs.mkdirSync('pics',{recursive:true});
+const L=Object.entries(J.pic).filter(([,f])=>!fs.existsSync('pics/'+f)),bad=[];let n=0;console.log('todo',L.length);
+const run=async()=>{for(;;){const x=L.shift();if(!x)return;const[u,f]=x,s=J.size[f];for(let k=0;k<3;k++){try{const r=await fetch(u,{headers:{'User-Agent':'poe2-triage/1.0 (personal tool)'},signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error(r.status);
+const b=Buffer.from(await r.arrayBuffer());await sharp(b).trim({background:{r:0,g:0,b:0,alpha:0},threshold:1}).resize({width:s,height:s,fit:'inside',withoutEnlargement:true}).png({palette:true,quality:85,effort:7}).toFile('pics/'+f);n++;break}catch(e){if(k===2)bad.push(u+' '+e.message);await new Promise(r=>setTimeout(r,800))}}await new Promise(r=>setTimeout(r,120))}};
+Promise.all([1,2,3,4].map(run)).then(()=>{const F=fs.readdirSync('pics');console.log(n,'new',F.length,'files',F.reduce((a,f)=>a+fs.statSync('pics/'+f).size,0)>>10,'KB','bad',bad)});

@@ -1,5 +1,6 @@
 // Reads a copied POE2 item (Ctrl+Alt+C for tiers, Ctrl+C for the order the tooltip shows the lines in)
-// and scores it the same way the original Poe2Triage did: per mod, slot weight x tier factor.
+// and scores it: per mod, slot weight x tier factor (as the original Poe2Triage did), then (25 Dec) by what people really wear:
+// one play style per item, enough good mods, a wanted base, and a type of item somebody buys (data\market.json, made by tools\rating\make-rating.py).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -51,6 +52,10 @@ namespace Poe2Triage
         class Slot { public string Id; public Regex Match; public Dictionary<string, int> W = new Dictionary<string, int>(); public List<string> Req = new List<string>(); public Dictionary<string, int> Craft = new Dictionary<string, int>(); }
         readonly List<Cat> cats = new List<Cat>();
         readonly List<Slot> slots = new List<Slot>();
+        // data\market.json
+        double few; readonly List<KeyValuePair<Regex, double>> use = new List<KeyValuePair<Regex, double>>();   // item type -> % of players (level 90-95) wearing a rare one
+        readonly Dictionary<string, int> bases = new Dictionary<string, int>(); readonly Dictionary<string, string> sideOf = new Dictionary<string, string>();
+        const double GoodPoints = 1.6, BaseBonus = 0.5, FewSlack = 3;   // good = weight 2 at T1-2 or weight 3 at T1-3
         public double KeyPoints = 1.0, CutV = Rules.CutV, CutC = Rules.CutC;   // score lines for VALUABLE / CHECK (settings page)
 
         public Engine(string dataDir)
@@ -73,6 +78,15 @@ namespace Poe2Triage
                 foreach (var r in (object[])d["req"]) s.Req.Add((string)r);
                 foreach (var w in (Dictionary<string, object>)d["craft"]) s.Craft[w.Key] = Convert.ToInt32(w.Value);
                 slots.Add(s);
+            }
+            var mf = Path.Combine(dataDir, "market.json");
+            if (File.Exists(mf))
+            {
+                var d = (Dictionary<string, object>)js.DeserializeObject(File.ReadAllText(mf, Encoding.UTF8));
+                few = Convert.ToDouble(d["few"], CultureInfo.InvariantCulture);
+                foreach (object[] u in (object[])d["use"]) use.Add(new KeyValuePair<Regex, double>(new Regex((string)u[0], RegexOptions.IgnoreCase), Convert.ToDouble(u[1], CultureInfo.InvariantCulture)));
+                foreach (var b in (Dictionary<string, object>)d["bases"]) bases[b.Key] = Convert.ToInt32(b.Value);
+                foreach (var s in (Dictionary<string, object>)d["sides"]) foreach (var c in (object[])s.Value) sideOf[(string)c] = s.Key;
             }
             // the owner's own scores from the settings page (whole item types) replace the defaults (17 Dec)
             Dictionary<string, object> ui;
@@ -158,17 +172,35 @@ namespace Poe2Triage
                     string n = Norm(l), k = ThKey(l);
                     foreach (var c in cats) if (!m.Cats.Contains(c.Id) && (c.En.IsMatch(n) || c.Th.Contains(k))) m.Cats.Add(c.Id);
                 }
-                int w = 0; foreach (var c in m.Cats) { int v; if (slot.W.TryGetValue(c, out v)) w = Math.Max(w, v); }
-                m.Weight = w;
-                m.Points = Math.Round(w * Tf(m.Tier), 2);
             }
-            r.Score = Math.Round(ex.Sum(m => m.Points), 1);
+            // an item serves one play style: attack, spell or minion mods, whichever is worth most here; the others' mods count nothing
+            string side = null; double best = -1;
+            foreach (var s in new[] { "attack", "spell", "minion" })
+            {
+                double sum = ex.Sum(m => Worth(slot, m, s));
+                if (sum > best) { best = sum; side = s; }
+            }
+            foreach (var m in ex) { m.Weight = WeightOf(slot, m, side); m.Points = Worth(slot, m, side); }
+            int good = ex.Count(m => m.Points >= GoodPoints);
+            r.Score = ex.Sum(m => m.Points);
+            var head = secs[0];
+            var bn = bases.Keys.FirstOrDefault(b => head.Any(l => l.Contains(b)));
+            if (bn != null && good > 0) { r.Score += BaseBonus; r.Notes.Add("ฐานที่คนใช้เยอะ " + bn); }
+            r.Score = Math.Round(r.Score, 1);
+            // many middling mods do not make an item anybody buys
+            if (good < 3 && r.Score >= CutV) { Cap(r, CutV); r.Notes.Add("mod ดีมีแค่ " + good); }
+            if (good < 2 && r.Score >= CutC) { Cap(r, CutC); r.Notes.Add("mod ดีมีแค่ " + good); }
             r.Verdict = r.Score >= CutV ? Verdict.Valuable : r.Score >= CutC ? Verdict.Check : Verdict.Priceless;
             foreach (var need in slot.Req)
             {
                 var have = ex.Where(m => m.Cats.Contains(need)).ToList();
                 if (have.Count == 0) { Down(r); r.Notes.Add("ไม่มี " + need); }
                 else if (have.Min(m => m.Tier <= 0 ? 9 : m.Tier) >= 4) { Down(r); r.Notes.Add(need + " Tier ต่ำ"); }
+            }
+            foreach (var u in use) if (u.Key.IsMatch(cls))
+            {
+                if (u.Value < few && r.Score < CutV + FewSlack) { Down(r); r.Notes.Add("คนใช้แค่ " + u.Value.ToString(CultureInfo.InvariantCulture) + "%"); }
+                break;
             }
             r.Prefixes = ex.Count(m => m.Kind == "prefix"); r.Suffixes = ex.Count(m => m.Kind == "suffix");
             r.MaxAffix = rare ? 3 : 1;
@@ -221,10 +253,20 @@ namespace Poe2Triage
             return a.Substring(0, ma[0].Index) + sum.ToString(CultureInfo.InvariantCulture) + a.Substring(ma[0].Index + ma[0].Length);
         }
 
-        static void Down(Result r)
+        int WeightOf(Slot slot, Mod m, string side)
         {
-            if (r.Verdict == Verdict.Valuable) r.Verdict = Verdict.Check;
-            else if (r.Verdict == Verdict.Check) r.Verdict = Verdict.Priceless;
+            int w = 0;
+            foreach (var c in m.Cats) { int v; string s; if (slot.W.TryGetValue(c, out v) && (!sideOf.TryGetValue(c, out s) || s == side)) w = Math.Max(w, v); }
+            return w;
+        }
+        double Worth(Slot slot, Mod m, string side) { return Math.Round(WeightOf(slot, m, side) * Tf(m.Tier), 2); }
+
+        // the number on screen always agrees with the verdict
+        static void Cap(Result r, double line) { r.Score = Math.Min(r.Score, Math.Round(line - 0.1, 1)); }
+        void Down(Result r)
+        {
+            if (r.Verdict == Verdict.Valuable) { r.Verdict = Verdict.Check; Cap(r, CutV); }
+            else if (r.Verdict == Verdict.Check) { r.Verdict = Verdict.Priceless; Cap(r, CutC); }
         }
 
         public static string Describe(Result r)

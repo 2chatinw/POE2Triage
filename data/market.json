@@ -1,0 +1,136 @@
+{
+ "few": 3,
+ "use": [
+  [
+   "Quarterstaves|ไม้พลองวรยุทธ์",
+   2.7
+  ],
+  [
+   "Spears|หอก",
+   0.7
+  ],
+  [
+   "Bucklers|บัคเลอร์",
+   0.4
+  ],
+  [
+   "Claws|กรงเล็บ",
+   0
+  ],
+  [
+   "Flails|ลูกตุ้ม",
+   0
+  ],
+  [
+   "Axes|ขวาน",
+   0
+  ],
+  [
+   "Talismans|เครื่องราง",
+   2
+  ],
+  [
+   "One Hand Swords|ดาบมือเดียว",
+   2
+  ],
+  [
+   "Traps|กับดัก",
+   2
+  ],
+  [
+   "Two Hand Swords|ดาบ",
+   21
+  ],
+  [
+   "Daggers|มีด",
+   17
+  ],
+  [
+   "Crossbows|หน้าไม้",
+   5
+  ],
+  [
+   "Bows|^ธนู$",
+   9
+  ],
+  [
+   "Rings|แหวน",
+   98
+  ],
+  [
+   "Amulets|สร้อย",
+   75
+  ],
+  [
+   "Belts|เข็มขัด",
+   52
+  ],
+  [
+   "Boots|รองเท้า",
+   83
+  ],
+  [
+   "Gloves|ถุงมือ",
+   82
+  ],
+  [
+   "Helmets|หมวก",
+   57
+  ],
+  [
+   "Body Armours|เสื้อเกราะ",
+   55
+  ]
+ ],
+ "bases": {
+  "Amethyst Ring": 25,
+  "Topaz Ring": 12,
+  "Prismatic Ring": 19,
+  "Ruby Ring": 12,
+  "Gold Ring": 14,
+  "Gold Amulet": 18,
+  "Solar Amulet": 25,
+  "Stellar Amulet": 13,
+  "Amber Amulet": 13,
+  "Heavy Belt": 19,
+  "Plate Belt": 19,
+  "Rawhide Belt": 16,
+  "Daggerfoot Shoes": 12,
+  "Sekhema Sandals": 18,
+  "Tasalian Greaves": 11,
+  "Massive Mitts": 14,
+  "Ancestral Tiara": 27,
+  "Falconer's Jacket": 14,
+  "Reckoner Jacket": 12,
+  "Ritual Dagger": 13,
+  "Ornate Knife": 18,
+  "Plate Piercer": 15,
+  "Greatsword": 64,
+  "Warmonger Bow": 100
+ },
+ "sides": {
+  "attack": [
+   "atkf",
+   "as",
+   "lvlatk",
+   "lvltrap",
+   "physp",
+   "physf",
+   "elef",
+   "eleatk",
+   "acc",
+   "proj",
+   "arrow"
+  ],
+  "spell": [
+   "cs",
+   "spell",
+   "lvlspell",
+   "eled"
+  ],
+  "minion": [
+   "lvlmin",
+   "minion"
+  ]
+ }
+}

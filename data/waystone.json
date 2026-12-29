@@ -1,0 +1,604 @@
+{
+"mods": [
+{
+"id": "explicit.stat_3376488707",
+"th": "ค่าต้านทาน ทุกชนิด สูงสุด ของผู้เล่น -#%",
+"en": "-#% maximum Player Resistances",
+"lo": 3,
+"hi": 10,
+"neg": true,
+"thS": "ค่าต้านสูงสุดของเรา ลดลง",
+"enS": "Your max resistances lower",
+"cat": "pack",
+"pay": 10,
+"drop": 25,
+"thT": "น ทุ",
+"thN": {
+"a": "น ทุ.*"
+},
+"enT": "mum P",
+"enN": {
+"b": ".*mum P"
+}
+},
+{
+"id": "explicit.stat_1890519597",
+"th": "เพิ่มความเสียหายของ มอนสเตอร์ #%",
+"en": "#% increased Monster Damage",
+"lo": 5,
+"hi": 24,
+"thS": "ดาเมจมอน เพิ่มขึ้น",
+"enS": "More monster damage",
+"cat": "mrar",
+"pay": 25,
+"drop": 20,
+"thT": "มควา",
+"thN": {
+"a": "มควา.*"
+},
+"enT": "d Monster D",
+"enN": {
+"b": ".*d Monster D"
+}
+},
+{
+"id": "explicit.stat_3796523155",
+"th": "ลดผลของคำสาป ต่อมอนสเตอร์ อีก #%",
+"en": "#% less effect of Curses on Monsters",
+"lo": 20,
+"hi": 50,
+"thS": "คำสาปใส่มอน ผลลดลง",
+"enS": "Curses on monsters weaker",
+"cat": "rar",
+"pay": 10,
+"drop": 10,
+"thT": "ลดผล",
+"thN": {
+"a": "ลดผล.*"
+},
+"enT": "ess e",
+"enN": {
+"b": ".*ess e"
+}
+},
+{
+"id": "explicit.stat_95249895",
+"th": "เพิ่มพลังชีวิตของ มอนสเตอร์ อีก #%",
+"en": "#% more Monster Life",
+"lo": 10,
+"hi": 30,
+"thS": "เลือดมอน เพิ่มขึ้น",
+"enS": "More monster life",
+"cat": "mrar",
+"pay": 23,
+"drop": 15,
+"thT": "มพลั",
+"thN": {
+"a": "มพลั.*"
+},
+"enT": "er Li",
+"enN": {
+"b": ".*er Li"
+}
+},
+{
+"id": "explicit.stat_1054098949",
+"th": "ค่าต้านทาน ธาตุ ของมอนสเตอร์ +#%",
+"en": "+#% Monster Elemental Resistances",
+"lo": 20,
+"hi": 40,
+"thS": "มอนต้านทานธาตุ",
+"enS": "Monster elemental resistances",
+"cat": "rar",
+"pay": 14,
+"drop": 10,
+"thT": "ตุ ข",
+"thN": {
+"a": "ตุ ข.*"
+},
+"enT": "er El",
+"enN": {
+"b": ".*er El"
+}
+},
+{
+"id": "explicit.stat_349586058",
+"th": "ด่านมี พื้นหนาวเย็น เป็นบางส่วน",
+"en": "Area has patches of Chilled Ground",
+"thS": "พื้นหนาวเย็น",
+"enS": "Chilled ground",
+"cat": "rar",
+"pay": 12,
+"drop": 15,
+"thT": "นหนา",
+"enT": "of Ch"
+},
+{
+"id": "explicit.stat_133340941",
+"th": "ด่านมี พื้นลุกไหม้ เป็นบางส่วน",
+"en": "Area has patches of Ignited Ground",
+"thS": "พื้นลุกไหม้",
+"enS": "Ignited ground",
+"cat": "eff",
+"pay": 15,
+"drop": 15,
+"thT": "นลุก",
+"enT": "of Ig"
+},
+{
+"id": "explicit.stat_3477720557",
+"th": "ด่านมี พื้นช็อค เป็นบางส่วน",
+"en": "Area has patches of Shocked Ground",
+"thS": "พื้นช็อค",
+"enS": "Shocked ground",
+"cat": "pack",
+"pay": 7,
+"drop": 15,
+"thT": "นช็อ",
+"enT": "of Sh"
+},
+{
+"id": "explicit.stat_1898978455",
+"th": "ความเสียหายของมอนสเตอร์ เจาะต้านทาน ธาตุ #%",
+"en": "Monster Damage Penetrates #% Elemental Resistances",
+"lo": 6,
+"hi": 16,
+"thS": "มอนเจาะต้านทานธาตุ",
+"enS": "Penetrates your elemental res",
+"cat": "rar",
+"pay": 16,
+"drop": 20,
+"thT": "เจาะ",
+"thN": {
+"a": "เจาะ.*"
+},
+"enT": "age P",
+"enN": {
+"a": "rates "
+}
+},
+{
+"id": "explicit.stat_3877264671",
+"th": "มอนสเตอร์ มีความสามารถในการสร้าง สถานะเจ็บป่วยธาตุ เพิ่มขึ้น #%",
+"en": "Monster have #% increased Elemental Ailment Application",
+"lo": 60,
+"hi": 130,
+"thS": "มอนสร้างสถานะเจ็บป่วยธาตุ",
+"enS": "More elemental ailments",
+"cat": "rar",
+"pay": 11,
+"drop": 15,
+"thT": "วามส",
+"thN": {
+"a": "วามส.*"
+},
+"enT": "ter h",
+"enN": {
+"a": "ter h.*"
+}
+},
+{
+"id": "explicit.stat_2539290279",
+"th": "มอนสเตอร์ หุ้มเกราะ",
+"en": "Monsters are Armoured",
+"thS": "มอนหุ้มเกราะ",
+"enS": "Armoured monsters",
+"cat": "mrar",
+"pay": 18,
+"drop": 15,
+"thT": "หุ้ม",
+"enT": "are A"
+},
+{
+"id": "explicit.stat_2570249991",
+"th": "มอนสเตอร์ หลบหลีก",
+"en": "Monsters are Evasive",
+"thS": "มอนหลบหลีก",
+"enS": "Evasive monsters",
+"cat": "pack",
+"pay": 6,
+"drop": 15,
+"thT": "ร์ หล",
+"enT": "are E"
+},
+{
+"id": "explicit.stat_1879340377",
+"th": "มอนสเตอร์ หักเกราะ เท่ากับ #% ของความเสียหาย กายภาพ ที่สร้าง",
+"en": "Monsters Break Armour equal to #% of Physical Damage dealt",
+"lo": 15,
+"hi": 45,
+"thS": "มอนหักเกราะเรา",
+"enS": "Breaks your armour",
+"cat": "mrar",
+"pay": 19,
+"drop": 10,
+"thT": "กเกร",
+"thN": {
+"a": "ากับ "
+},
+"enT": "ers B",
+"enN": {
+"a": "al to "
+}
+},
+{
+"id": "explicit.stat_2200661314",
+"th": "มอนสเตอร์ นำความเสียหาย #% ไปเสริมเป็น เคออส",
+"en": "Monsters deal #% of Damage as Extra Chaos",
+"lo": 5,
+"hi": 24,
+"thS": "มอนเสริมดาเมจ เคออส",
+"enS": "Extra chaos damage",
+"cat": "rar",
+"pay": 15,
+"drop": 15,
+"thT": "น เคอ",
+"thN": {
+"b": ".*น เคอ"
+},
+"enT": "ra Ch",
+"enN": {
+"b": ".*ra Ch"
+}
+},
+{
+"id": "explicit.stat_211727",
+"th": "มอนสเตอร์ นำความเสียหาย #% ไปเสริมเป็น น้ำแข็ง",
+"en": "Monsters deal #% of Damage as Extra Cold",
+"lo": 5,
+"hi": 24,
+"thS": "มอนเสริมดาเมจ น้ำแข็ง",
+"enS": "Extra cold damage",
+"cat": "rar",
+"pay": 14,
+"drop": 15,
+"thT": "น น้ำ",
+"thN": {
+"b": ".*น น้ำ"
+},
+"enT": "ra Co",
+"enN": {
+"b": ".*ra Co"
+}
+},
+{
+"id": "explicit.stat_92381065",
+"th": "มอนสเตอร์ นำความเสียหาย #% ไปเสริมเป็น ไฟ",
+"en": "Monsters deal #% of Damage as Extra Fire",
+"lo": 5,
+"hi": 24,
+"thS": "มอนเสริมดาเมจ ไฟ",
+"enS": "Extra fire damage",
+"cat": "eff",
+"pay": 16,
+"drop": 15,
+"thT": "น ไฟ",
+"thN": {
+"b": ".*น ไฟ"
+},
+"enT": "tra F",
+"enN": {
+"b": ".*tra F"
+}
+},
+{
+"id": "explicit.stat_512071314",
+"th": "มอนสเตอร์ นำความเสียหาย #% ไปเสริมเป็น สายฟ้า",
+"en": "Monsters deal #% of Damage as Extra Lightning",
+"lo": 5,
+"hi": 24,
+"thS": "มอนเสริมดาเมจ สายฟ้า",
+"enS": "Extra lightning damage",
+"cat": "pack",
+"pay": 8,
+"drop": 15,
+"thT": "น สา",
+"thN": {
+"b": ".*น สา"
+},
+"enT": "tra L",
+"enN": {
+"b": ".*tra L"
+}
+},
+{
+"id": "explicit.stat_2887760183",
+"th": "มอนสเตอร์ นำ พลังชีวิตสูงสุด #% ไปเสริมเป็น โล่พลังงานสูงสุด",
+"en": "Monsters gain #% of maximum Life as Extra maximum Energy Shield",
+"lo": 12,
+"hi": 25,
+"thS": "มอนมีโล่พลังงาน",
+"enS": "Monster energy shield",
+"cat": "rar",
+"pay": 13,
+"drop": 15,
+"thT": "ตสูง",
+"thN": {
+"a": "ตสูง.*"
+},
+"enT": "f max",
+"enN": {
+"b": ".*f max"
+}
+},
+{
+"id": "explicit.stat_2506820610",
+"th": "มอนสเตอร์ มีโอกาสสร้างสถานะ เลือดไหล #% เมื่อปะทะ",
+"en": "Monsters have #% chance to inflict Bleeding on Hit",
+"lo": 5,
+"hi": 25,
+"thS": "มอนทำเลือดไหล",
+"enS": "Bleeding on hit",
+"cat": "eff",
+"pay": 13,
+"drop": 10,
+"thT": "เลือ",
+"thN": {
+"a": "ดไหล "
+},
+"enT": "to in",
+"enN": {
+"b": ".*to in"
+}
+},
+{
+"id": "explicit.stat_95221307",
+"th": "มอนสเตอร์ มีโอกาสสร้างสถานะ พิษ #% เมื่อปะทะ",
+"en": "Monsters have #% chance to Poison on Hit",
+"lo": 13,
+"hi": 40,
+"thS": "มอนทำพิษ",
+"enS": "Poison on hit",
+"cat": "pack",
+"pay": 7,
+"drop": 10,
+"thT": "ะ พิ",
+"thN": {
+"a": "ะ พิ.*"
+},
+"enT": "to Po",
+"enN": {
+"b": ".*to Po"
+}
+},
+{
+"id": "explicit.stat_1588049749",
+"th": "มอนสเตอร์ มีอัตราความแม่นยำ เพิ่มขึ้น #%",
+"en": "Monsters have #% increased Accuracy Rating",
+"lo": 10,
+"hi": 50,
+"thS": "มอนแม่นยำขึ้น",
+"enS": "More monster accuracy",
+"cat": "pack",
+"pay": 7,
+"drop": 10,
+"thT": "มีอั",
+"thN": {
+"a": "มีอั.*"
+},
+"enT": "ed Ac",
+"enN": {
+"b": ".*ed Ac"
+}
+},
+{
+"id": "explicit.stat_3909654181",
+"th": "มอนสเตอร์ มีความเร็วในการโจมตี, ร่าย, เคลื่อนที่ เพิ่มขึ้น #%",
+"en": "Monsters have #% increased Attack, Cast and Movement Speed",
+"lo": 10,
+"hi": 15,
+"thS": "มอนตี ร่าย เดิน เร็วขึ้น",
+"enS": "Faster attack, cast, movement",
+"cat": "pack",
+"pay": 9,
+"drop": 25,
+"thT": "ารโจ",
+"thN": {
+"a": "ารโจ.*"
+},
+"enT": "ed At",
+"enN": {
+"b": ".*ed At"
+}
+},
+{
+"id": "explicit.stat_2753083623",
+"th": "มอนสเตอร์ มีโอกาสปะทะคริติคอล เพิ่มขึ้น #%",
+"en": "Monsters have #% increased Critical Hit Chance",
+"lo": 80,
+"hi": 300,
+"th2": "โบนัสความเสียหายคริติคอลของมอนสเตอร์ #%",
+"en2": "Monsters have #% Critical Damage Bonus",
+"thS": "มอนคริติคอล",
+"enS": "Monster critical hits",
+"cat": "pack",
+"pay": 9,
+"drop": 15,
+"thT": "กาสป",
+"thN": {
+"a": "กาสป.*"
+},
+"enT": "sed C",
+"enN": {
+"b": ".*sed C"
+}
+},
+{
+"id": "explicit.stat_115425161",
+"th": "มอนสเตอร์ มีการสะสมค่าสตัน เพิ่มขึ้น #%",
+"en": "Monsters have #% increased Stun Buildup",
+"lo": 50,
+"hi": 110,
+"thS": "มอนทำเราสตันง่ายขึ้น",
+"enS": "More stun buildup on you",
+"cat": "eff",
+"pay": 13,
+"drop": 15,
+"thT": "มีกา",
+"thN": {
+"a": "มีกา.*"
+},
+"enT": "tun B",
+"enN": {
+"b": ".*tun B"
+}
+},
+{
+"id": "explicit.stat_4101943684",
+"th": "มอนสเตอร์ มีความยากในการติดสถานะ สตัน เพิ่มขึ้น #%",
+"en": "Monsters have #% increased Stun Threshold",
+"lo": 30,
+"hi": 79,
+"th2": "มอนสเตอร์ มีความยากในการติด สถานะเจ็บป่วย เพิ่มขึ้น #%",
+"en2": "Monsters have #% increased Ailment Threshold",
+"thS": "มอนติดสตันยากขึ้น",
+"enS": "Harder to stun or afflict",
+"cat": "eff",
+"pay": 13,
+"drop": 10,
+"thT": "นะ ส",
+"thN": {
+"a": "นะ ส.*"
+},
+"enT": "tun T",
+"enN": {
+"b": ".*tun T"
+}
+},
+{
+"id": "explicit.stat_337935900",
+"th": "มอนสเตอร์ ได้รับความเสียหายเพิ่มเติมจากการปะทะคริติคอล ลดลง #%",
+"en": "Monsters take #% reduced Extra Damage from Critical Hits",
+"lo": 15,
+"hi": 30,
+"thS": "มอนโดนคริเบาลง",
+"enS": "Less crit damage taken",
+"cat": "mrar",
+"pay": 18,
+"drop": 10,
+"thT": "รับค",
+"thN": {
+"a": "รับค.*"
+},
+"enT": "ers t",
+"enN": {
+"a": "ers t.*"
+}
+},
+{
+"id": "explicit.stat_554690751",
+"th": "ด่าน ถูกสาปด้วย แพ้ธาตุ",
+"en": "Players are periodically Cursed with Elemental Weakness",
+"thS": "สาป แพ้ธาตุ",
+"enS": "Cursed: Elemental Weakness",
+"cat": "rar",
+"pay": 13,
+"drop": 20,
+"thT": "แพ้ธ",
+"enT": "th El"
+},
+{
+"id": "explicit.stat_2029171424",
+"th": "ด่าน ถูกสาปด้วย หมดเรี่ยวแรง",
+"en": "Players are periodically Cursed with Enfeeble",
+"thS": "สาป หมดเรี่ยวแรง",
+"enS": "Cursed: Enfeeble",
+"cat": "eff",
+"pay": 16,
+"drop": 20,
+"thT": "วย ห",
+"enT": "th En"
+},
+{
+"id": "explicit.stat_1629357380",
+"th": "ด่าน ถูกสาปด้วย โซ่กาลเวลา",
+"en": "Players are periodically Cursed with Temporal Chains",
+"thS": "สาป โซ่กาลเวลา",
+"enS": "Cursed: Temporal Chains",
+"cat": "pack",
+"pay": 8,
+"drop": 20,
+"thT": "โซ่ก",
+"enT": "ith T"
+},
+{
+"id": "explicit.stat_2549889921",
+"th": "ผู้เล่น ได้รับชาร์จขวดยา ลดลง #%",
+"en": "Players gain #% reduced Flask Charges",
+"lo": 20,
+"hi": 35,
+"thS": "ชาร์จขวดยา ลดลง",
+"enS": "Fewer flask charges",
+"cat": "pack",
+"pay": 7,
+"drop": 15,
+"thT": "รับช",
+"thN": {
+"a": "รับช.*"
+},
+"enT": "ced F",
+"enN": {
+"b": ".*ced F"
+}
+},
+{
+"id": "explicit.stat_941368244",
+"th": "ผู้เล่น มีความเร็วในการฟื้นฟูคูลดาวน์ ลดลง อีก #%",
+"en": "Players have #% less Cooldown Recovery Rate",
+"lo": 15,
+"hi": 30,
+"neg": true,
+"thS": "คูลดาวน์ช้าลง",
+"enS": "Slower cooldowns",
+"cat": "rar",
+"pay": 12,
+"drop": 15,
+"thT": "รฟื้",
+"thN": {
+"a": "รฟื้.*"
+},
+"enT": "ess C",
+"enN": {
+"b": ".*ess C"
+}
+},
+{
+"id": "explicit.stat_4181072906",
+"th": "ผู้เล่น มีความเร็วในการ เติม พลังชีวิตและโล่พลังงาน ลดลง อีก #%",
+"en": "Players have #% less Recovery Rate of Life and Energy Shield",
+"lo": 20,
+"hi": 40,
+"thS": "เติมเลือดและโล่ ช้าลง",
+"enS": "Slower life and ES recovery",
+"cat": "rar",
+"pay": 15,
+"drop": 20,
+"thT": "ตและ",
+"thN": {
+"a": "ตและ.*"
+},
+"enT": "ess R",
+"enN": {
+"b": ".*ess R"
+}
+}
+],
+"th": {
+"iir": "กของไอ",
+"pack": "กองม",
+"mrar": "กของม",
+"eff": "ภาพข",
+"drop": "กาสด",
+"rev": "นชีพ: ",
+"deli": "เดลิเรียม"
+},
+"en": {
+"iir": "tem R",
+"pack": "Size:",
+"mrar": "ter R",
+"eff": "er Ef",
+"drop": "one D",
+"rev": "able: ",
+"deli": "Delirious"
+}
+}

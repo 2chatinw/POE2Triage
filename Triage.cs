@@ -265,6 +265,18 @@ namespace Poe2Triage
                 new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; string say; try { var pd = new PriceData(d); pd.Load(); say = new Floater(pd, st, () => { }).SnapOrb(args[1]); } catch (Exception ex) { say = ex.ToString(); }
                 File.WriteAllText(args[1] + ".txt", say, new UTF8Encoding(true)); return 0;
             }
+            if (args.Length >= 2 && args[0] == "--test-way")
+            {
+                new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; string say; try { var pd = new PriceData(d); pd.Load(); say = new Floater(pd, System.IO.Path.Combine(d, "price-test.json"), () => { }).SnapWay(args[1]); } catch (Exception ex) { say = ex.ToString(); }
+                File.WriteAllText(args[1] + ".txt", say, new UTF8Encoding(true)); return 0;
+            }
+            if (args.Length >= 2 && args[0] == "--test-mods")
+            {
+                new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown }; string say; try { var pd = new PriceData(d); pd.Load(); say = new Floater(pd, System.IO.Path.Combine(d, "price-test.json"), () => { }).SnapMods(args[1], args.Length > 2 ? args[2] : ""); } catch (Exception ex) { say = ex.ToString(); }
+                File.WriteAllText(args[1] + ".txt", say, new UTF8Encoding(true)); return 0;
+            }
+            if (args.Length >= 3 && args[0] == "--test-waystone") return WayTest.Run(d, args[1], args[2]);
+            if (args.Length >= 3 && args[0] == "--test-mana") return P2bGlow.Test(args[1], args[2]);
             if (args.Length >= 3 && args[0] == "--test-loader") return TestLoader(args[1], args[2]);
             if (args.Length >= 2 && args[0] == "--test-ripple") return TestRipple(args[1]);
             if (args.Length >= 2 && args[0] == "--test-settings")   // pictures of the MOD settings page (nothing is saved)
@@ -287,7 +299,7 @@ namespace Poe2Triage
                 return 0;
             }
             if (args.Length >= 3 && args[0] == "--test-hover") return TestHover(args[1], args[2]);
-            if (args.Length >= 3 && args[0] == "--test-pic") { new Application(); PicTest.Run(args[1], args[2]); return 0; }
+            if (args.Length >= 3 && args[0] == "--test-pic") { new Application(); PicTest.Run(args[1], args[2], args.Length > 3 && args[3] == "clip"); return 0; }
             if (args.Length >= 1 && args[0] == "--test-clip")   // write + read the clipboard through Windows, then put the old text back
             {
                 var old = Native.ClipText(); var sw = Stopwatch.StartNew();
@@ -307,7 +319,8 @@ namespace Poe2Triage
             bool created, fresh = args.Contains("--fresh");   // --fresh = started by the update or by the one-file launcher, which has already looked for one
             using (var mx = new Mutex(true, Update.AppMutex, out created))
             {
-                if (!created && !(fresh && Update.Take(mx))) return 0;
+                bool again = args.Contains("--restart");   // the restart button: the old one is still closing, and this start looks for an update
+                if (!created && !((fresh || again) && Update.Take(mx))) return 0;
                 if (!fresh && Update.Run(d, Log.Write))   // friends' copies only (24 Dec); the owner's own build has no version
                     try
                     {
@@ -815,11 +828,13 @@ namespace Poe2Triage
             {
                 var pd = new PriceData(dir); pd.Load(); pd.LoadGame(); Task.Run(() => pd.LoadExtra(true)); pdata = pd;
                 floater = new Floater(pd, System.IO.Path.Combine(dir, "price.json"), () => Quit());
+                floater.Restart = Restart;
                 floater.ScanExchange = ScanExchangeNow;   // the Simplifying Ratios page's scan button
                 floater.GetKey = () => cfg.Hotkey; floater.StartCapture = BeginCapture; floater.FinishCapture = EndCapture; floater.OpenSettings = OpenSettings;
                 floater.Show();   // owner 19 Dec: the orb stays when the game is minimized (it used to show only with the game in front)
             }
             catch (Exception ex) { Log.Write("floater: " + ex); }
+            try { P2bGlow.Start(); } catch (Exception ex) { Log.Write("mana: " + ex); }   // rainbow in the mana bar over the head while mana is above its maximum (moved here from POE2BuildOverlay, 29 Dec)
 
             watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
             watch.Tick += delegate { Tick(); };
@@ -868,6 +883,14 @@ namespace Poe2Triage
                 settings.Show(); settings.Activate();
             }
             catch (Exception ex) { Log.Write("settings: " + ex); settings = null; }
+        }
+        // the new one waits for this one to let go of the mutex; the file on the disk is started, so a newer build put there comes up
+        void Restart()
+        {
+            var exe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            try { Process.Start(new ProcessStartInfo(exe, "--restart" + (WithGame ? " --with-game" : "")) { WorkingDirectory = dir, UseShellExecute = false }); Log.Write("restart"); }
+            catch (Exception ex) { Log.Write("restart: " + ex.Message); return; }
+            Quit();
         }
         void Quit() { if (settings != null) settings.Close(); if (floater != null) floater.Close(); Unregister(); tray.Visible = false; tray.Dispose(); Shutdown(); }
 
@@ -1238,6 +1261,7 @@ namespace Poe2Triage
                     busy = false; loader.Park();
                     if (my != seq) return;
                     if (hov != null) { ShowHover(hov, hovQ); Log.Write("hover: " + hovQ + "x " + hov.Name + " · scan ms: copy " + tCopy2 + ", page check " + tPage + ", shown " + scanW.ElapsedMilliseconds); return; }
+                    floater.ModItem(a);   // Item Mods: the kind and the mods of this item
                     Rect under = Rect.Empty; double uk = 1;
                     if (r == null) ShowNote("อ่านของชิ้นนี้ไม่ได้");
                     else if (r.Message != null) under = ShowNote(r.Message);

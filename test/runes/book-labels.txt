@@ -48,3 +48,7 @@ t-page6 389 skip
 # runes-new 19 Dec 10:49 (first set found by the program itself): the text missed "ไร้ที่ติ"
 n01 234 1|Perfect Orb of Transmutation
 n01 281 1|Perfect Orb of Augmentation
+# owner's picture 27 Dec 02:36: ไร้ที่ติ had been taken for ชั้นต่ำ
+n02 153 3|Chaos Orb
+n02 202 1|Perfect Jeweller's Orb
+n02 247 5|5x Random Currency

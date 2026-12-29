@@ -515,6 +515,17 @@ namespace Poe2Triage.Market
         void LoadRates()
         {
             if ((DateTime.Now - ratesAt).TotalMinutes < 30 && exPer.Count > 0) return;
+            // poe2scout first (owner 28 Dec), poe.ninja when it is down
+            try
+            {
+                var l1 = Scout.Category(League, "currency"); var e1 = l1.FirstOrDefault(x => x.Id == "exalted");
+                if (e1 != null && e1.V > 0)
+                {
+                    var m1 = l1.Where(x => x.V > 0).ToDictionary(x => x.Id, x => x.V / e1.V);
+                    m1["divine"] = 1 / e1.V; m1["exalted"] = 1; exPer = m1; ratesAt = DateTime.Now; return;
+                }
+            }
+            catch (Exception ex) { Log.Write("poe2scout rates: " + ex.Message); }
             var j = J.Parse(Http("GET", NinjaUrl("Currency"), null, ninja));
             // values come in the league's main currency: Divine in a big league, Exalted in Standard (18 Dec)
             var core = J.G(j, "core"); var rates = J.G(core, "rates"); var prim = J.S(core, "primary") ?? "divine";
